@@ -97,8 +97,8 @@ details li{margin:10px 0;color:#aab7d8;font-size:13px}
 
 <hr style="border-color:#293552;margin-top:25px">
 
-<h2>Make a 10-minute documentary</h2>
-<p class="small">Choose the WAV voice-over file downloaded to your computer.</p>
+<h2>Make a documentary with subtitles</h2>
+<p class="small">Choose the WAV voice-over file downloaded to your computer. English subtitles will be distributed across the narration.</p>
 
 <label for="audioFile">Voice-over WAV file</label>
 <input id="audioFile" type="file" accept=".wav,audio/wav,audio/x-wav">
@@ -106,7 +106,7 @@ details li{margin:10px 0;color:#aab7d8;font-size:13px}
 
 <p class="small">The app matches the planned scenes with available footage. Each selected scene is approximately 10 seconds long.</p>
 
-<button id="makeVideoButton" onclick="makeVideo()">Create video with voice-over</button>
+<button id="makeVideoButton" onclick="makeVideo()">Create video with voice-over and subtitles</button>
 <div id="videoStatus"></div>
 
 <div id="videoResult">
@@ -127,6 +127,7 @@ let ffmpegInstance = null;
 let videoURL = null;
 let ffmpegCoreBlobURL = null;
 let ffmpegWasmBlobURL = null;
+let ffmpegLogLines = [];
 
 function jsonp(url, callbackName, onSuccess, onError) {
   window[callbackName] = function(data) {
@@ -452,6 +453,100 @@ function buildSceneTasks(scenes, clips) {
 
 
 // ==================================
+// CREATE SUBTITLE FILE
+// ==================================
+
+function splitSubtitleText(text) {
+  const sentences = String(text || "")
+    .replace(/\s+/g, " ")
+    .match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [];
+
+  const phrases = [];
+
+  sentences.forEach(function(sentence) {
+    const words = sentence.trim().split(/\s+/).filter(Boolean);
+
+    for (let i = 0; i < words.length; i += 11) {
+      const part = words.slice(i, i + 11).join(" ").trim();
+      if (part) phrases.push(part);
+    }
+  });
+
+  return phrases;
+}
+
+function srtTime(seconds) {
+  const totalMs = Math.max(0, Math.floor(seconds * 1000));
+  const hours = Math.floor(totalMs / 3600000);
+  const minutes = Math.floor((totalMs % 3600000) / 60000);
+  const secs = Math.floor((totalMs % 60000) / 1000);
+  const ms = totalMs % 1000;
+
+  return String(hours).padStart(2, "0") + ":" +
+    String(minutes).padStart(2, "0") + ":" +
+    String(secs).padStart(2, "0") + "," +
+    String(ms).padStart(3, "0");
+}
+
+function makeSrt(text, duration) {
+  const phrases = splitSubtitleText(text);
+
+  if (!phrases.length || !duration || duration <= 0) {
+    throw new Error("Could not prepare subtitles from the script.");
+  }
+
+  const totalWords = phrases.reduce(function(sum, phrase) {
+    return sum + phrase.split(/\s+/).length;
+  }, 0);
+
+  let currentTime = 0;
+  const entries = [];
+
+  phrases.forEach(function(phrase, index) {
+    const wordCount = phrase.split(/\s+/).length;
+    let phraseDuration = duration * wordCount / totalWords;
+
+    const start = currentTime;
+    let end = index === phrases.length - 1
+      ? duration
+      : Math.min(duration, currentTime + phraseDuration);
+
+    if (end <= start) {
+      end = start + 0.5;
+    }
+
+    entries.push(
+      (index + 1) + "\n" +
+      srtTime(start) + " --> " + srtTime(end) + "\n" +
+      phrase + "\n"
+    );
+
+    currentTime = end;
+  });
+
+  return entries.join("\n");
+}
+
+async function getAudioDuration(file) {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+
+  if (!AudioContextClass) {
+    throw new Error("This browser cannot read the WAV duration.");
+  }
+
+  const context = new AudioContextClass();
+
+  try {
+    const buffer = await file.arrayBuffer();
+    const decoded = await context.decodeAudioData(buffer);
+    return decoded.duration;
+  } finally {
+    await context.close();
+  }
+}
+
+
+// ==================================
 // COPY AND DOWNLOAD SCRIPT
 // ==================================
 
@@ -534,6 +629,7 @@ async function loadVideoEngine() {
 
     ffmpeg.on("log", function(event) {
       if (event && event.message) {
+        ffmpegLogLines.push(event.message);
         status.textContent = "FFmpeg: " + event.message;
       }
     });
@@ -616,6 +712,12 @@ async function makeVideo() {
   result.style.display = "none";
 
   try {
+    status.textContent = "Reading narration duration...";
+    const audioDuration = await getAudioDuration(audioFile);
+
+    const scriptText = document.getElementById("script").value.trim();
+    const subtitleContent = makeSrt(scriptText, audioDuration);
+
     const tasks = buildSceneTasks(visualScenes, oceanClips);
 
     if (tasks.length < 3) {
@@ -623,7 +725,9 @@ async function makeVideo() {
     }
 
     status.textContent =
-      "Visual plan matched: " + tasks.length + " scenes.";
+      "Visual plan matched: " + tasks.length + " scenes.\n" +
+      "Narration duration: " + Math.floor(audioDuration / 60) +
+      " min " + Math.round(audioDuration % 60) + " sec.";
 
     const uniqueIndexes = [];
 
@@ -736,32 +840,79 @@ async function makeVideo() {
       throw new Error("Could not join the scenes.");
     }
 
-    status.textContent = "Loading your WAV voice-over...";
+    status.textContent = "Loading your WAV voice-over and subtitles...";
 
     await ffmpegInstance.writeFile(
       "voiceover.wav",
       new Uint8Array(await audioFile.arrayBuffer())
     );
 
-    status.textContent =
-      "Combining the matched scenes with your Charon voice-over...";
+    await ffmpegInstance.writeFile(
+      "captions.srt",
+      new TextEncoder().encode(subtitleContent)
+    );
 
-    const finalExit = await ffmpegInstance.exec([
-      "-stream_loop", "-1",
-      "-i", "ocean-base.mp4",
-      "-i", "voiceover.wav",
-      "-map", "0:v:0",
-      "-map", "1:a:0",
-      "-c:v", "mpeg4",
-      "-q:v", "8",
-      "-pix_fmt", "yuv420p",
-      "-r", "24",
-      "-c:a", "aac",
-      "-b:a", "128k",
-      "-shortest",
-      "-movflags", "+faststart",
-      "ocean-documentary.mp4"
-    ]);
+    // Check whether this FFmpeg build supports subtitle rendering.
+    ffmpegLogLines = [];
+    await ffmpegInstance.exec(["-filters"]);
+
+    const availableFilters = ffmpegLogLines.join("\n");
+    const subtitlesSupported = /\bsubtitles\b/.test(availableFilters);
+
+    status.textContent =
+      "Combining video, Charon voice-over and subtitles...";
+
+    let finalExit;
+
+    if (subtitlesSupported) {
+      const subtitleStyle =
+        "FontName=Arial,FontSize=22,PrimaryColour=&H00FFFFFF," +
+        "OutlineColour=&H00000000,BorderStyle=1,Outline=2," +
+        "Shadow=1,Alignment=2,MarginV=24";
+
+      finalExit = await ffmpegInstance.exec([
+        "-stream_loop", "-1",
+        "-i", "ocean-base.mp4",
+        "-i", "voiceover.wav",
+        "-map", "0:v:0",
+        "-map", "1:a:0",
+        "-vf", "subtitles=captions.srt:force_style='" + subtitleStyle + "'",
+        "-c:v", "mpeg4",
+        "-q:v", "8",
+        "-pix_fmt", "yuv420p",
+        "-r", "24",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-shortest",
+        "-movflags", "+faststart",
+        "ocean-documentary.mp4"
+      ]);
+
+      if (finalExit !== 0) {
+        status.textContent =
+          "Subtitle rendering failed. Creating the video without subtitles...";
+      }
+    }
+
+    // If subtitles are unavailable or failed, preserve the original video workflow.
+    if (!subtitlesSupported || finalExit !== 0) {
+      finalExit = await ffmpegInstance.exec([
+        "-stream_loop", "-1",
+        "-i", "ocean-base.mp4",
+        "-i", "voiceover.wav",
+        "-map", "0:v:0",
+        "-map", "1:a:0",
+        "-c:v", "mpeg4",
+        "-q:v", "8",
+        "-pix_fmt", "yuv420p",
+        "-r", "24",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-shortest",
+        "-movflags", "+faststart",
+        "ocean-documentary.mp4"
+      ]);
+    }
 
     if (finalExit !== 0) {
       throw new Error("FFmpeg could not create the final video.");
@@ -791,11 +942,19 @@ async function makeVideo() {
 
     result.style.display = "block";
 
-    status.textContent =
-      "Success! Used " + orderedFiles.length +
-      " matched scenes from " + visualScenes.length +
-      " planned scenes. MP4 size: " +
-      (output.length / 1024 / 1024).toFixed(1) + " MB.";
+    if (subtitlesSupported && finalExit === 0) {
+      status.textContent =
+        "Success! Video created with English subtitles.\n" +
+        "Used " + orderedFiles.length +
+        " matched scenes from " + visualScenes.length +
+        " planned scenes. MP4 size: " +
+        (output.length / 1024 / 1024).toFixed(1) + " MB.";
+    } else {
+      status.textContent =
+        "Video created successfully, but this FFmpeg engine does not support subtitle rendering.\n" +
+        "The MP4 has voice-over and footage, but no embedded subtitles.\n" +
+        "MP4 size: " + (output.length / 1024 / 1024).toFixed(1) + " MB.";
+    }
 
   } catch (error) {
     status.textContent =
