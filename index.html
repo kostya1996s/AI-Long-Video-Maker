@@ -16,13 +16,13 @@ label{display:block;margin:18px 0 8px;font-weight:bold}
 input,select,button,textarea{width:100%;padding:14px;border-radius:10px;border:1px solid #394765;background:#0d1427;color:white;font-size:16px}
 button{margin-top:22px;background:#7658ed;border:0;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5}
-#status,#voiceStatus,#engineStatus{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
+#status,#voiceStatus,#engineStatus,#videoStatus{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
 #result{display:none;margin-top:25px}
 #script{min-height:350px;line-height:1.6;white-space:pre-wrap}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
 .actions button{flex:1}
 .small{font-size:13px;color:#8998bb;margin-top:15px}
-#audioResult{display:none;margin-top:20px;padding:15px;background:#0d1427;border-radius:10px}
+#audioResult,#videoResult{display:none;margin-top:20px;padding:15px;background:#0d1427;border-radius:10px}
 a{color:#b8a8ff}
 </style>
 </head>
@@ -71,6 +71,19 @@ a{color:#b8a8ff}
 <p class="small">Load the free FFmpeg video engine into your browser.</p>
 <button id="loadEngineButton" onclick="loadVideoEngine()">Load video engine</button>
 <div id="engineStatus">Video engine is not loaded.</div>
+
+<hr style="border-color:#293552;margin-top:25px">
+
+<h2>MP4 test</h2>
+<p class="small">Create a short test video to check MP4 rendering.</p>
+<button id="testVideoButton" onclick="createTestVideo()">Create test MP4</button>
+<div id="videoStatus"></div>
+
+<div id="videoResult">
+<p>Test video created successfully!</p>
+<video id="testPreview" controls style="width:100%;border-radius:10px"></video>
+<p><a id="videoDownload" href="#" download="test-video.mp4">Download MP4</a></p>
+</div>
 </section>
 
 </main>
@@ -100,7 +113,6 @@ function generateScript() {
     delete window[callbackName];
     document.getElementById(callbackName)?.remove();
     button.disabled = false;
-
     if (!data || !data.ok) {
       status.textContent = "Error: " + ((data && data.error) || "Unknown error");
       return;
@@ -115,6 +127,7 @@ function generateScript() {
 
   const script = document.createElement("script");
   script.id = callbackName;
+
   script.onerror = function() {
     button.disabled = false;
     status.textContent = "Could not connect to the server. Check the connection.";
@@ -201,6 +214,7 @@ function downloadScript() {
 }
 
 let ffmpegInstance = null;
+let testVideoURL = null;
 
 async function loadVideoEngine() {
   const button = document.getElementById("loadEngineButton");
@@ -217,7 +231,7 @@ async function loadVideoEngine() {
   }
 
   button.disabled = true;
-  status.textContent = "Downloading video engine. This may take a few minutes...";
+  status.textContent = "Downloading video engine. Please wait...";
 
   try {
     const FFmpeg = window.FFmpegWASM.FFmpeg;
@@ -231,18 +245,13 @@ async function loadVideoEngine() {
 
     const baseURL =
       "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
-
     async function makeBlobURL(url, type) {
       const response = await fetch(url);
-
       if (!response.ok) {
         throw new Error("Could not download: " + url);
       }
-
       const blob = await response.blob();
-      return URL.createObjectURL(
-        new Blob([blob], {type: type})
-      );
+      return URL.createObjectURL(new Blob([blob], {type:type}));
     }
 
     const coreURL = await makeBlobURL(
@@ -256,13 +265,94 @@ async function loadVideoEngine() {
     );
 
     await ffmpeg.load({
-      coreURL: coreURL,
-      wasmURL: wasmURL
+      coreURL:coreURL,
+      wasmURL:wasmURL
     });
+
     ffmpegInstance = ffmpeg;
     status.textContent = "Video engine loaded successfully. Ready for the next step.";
   } catch (error) {
     status.textContent = "Engine loading error: " +
+      (error.message || String(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function createTestVideo() {
+  const button = document.getElementById("testVideoButton");
+  const status = document.getElementById("videoStatus");
+  const result = document.getElementById("videoResult");
+
+  if (!ffmpegInstance) {
+    status.textContent = "First load the video engine.";
+    return;
+  }
+
+  button.disabled = true;
+  result.style.display = "none";
+  status.textContent = "Creating a 5-second test video. Please wait...";
+
+  try {
+    const width = 320;
+    const height = 180;
+
+    const header = new TextEncoder().encode(
+      "P6\n" + width + " " + height + "\n255\n"
+    );
+
+    const pixels = new Uint8Array(width * height * 3);
+
+    for (let i = 0; i < pixels.length; i += 3) {
+      pixels[i] = 8;
+      pixels[i + 1] = 35;
+      pixels[i + 2] = 75;
+    }
+
+    const ppm = new Uint8Array(header.length + pixels.length);
+    ppm.set(header, 0);
+    ppm.set(pixels, header.length);
+
+    await ffmpegInstance.writeFile("test.ppm", ppm);
+
+    const exitCode = await ffmpegInstance.exec([
+      "-loop", "1",
+      "-framerate", "25",
+      "-i", "test.ppm",
+      "-t", "5",
+      "-c:v", "mpeg4",
+      "-q:v", "5",
+      "-pix_fmt", "yuv420p",
+      "-movflags", "+faststart",
+      "test.mp4"
+    ]);
+
+    if (exitCode !== 0) {
+      throw new Error("FFmpeg returned error code " + exitCode);
+    }
+
+    const output = await ffmpegInstance.readFile("test.mp4");
+
+    if (!output || output.length === 0) {
+      throw new Error("The MP4 file is empty.");
+    }
+
+    const blob = new Blob([output], {type:"video/mp4"});
+
+    if (testVideoURL) {
+      URL.revokeObjectURL(testVideoURL);
+    }
+
+    testVideoURL = URL.createObjectURL(blob);
+
+    document.getElementById("testPreview").src = testVideoURL;
+    document.getElementById("videoDownload").href = testVideoURL;
+
+    result.style.display = "block";
+    status.textContent = "MP4 created. File size: " +
+      (output.length / 1024).toFixed(1) + " KB";
+  } catch (error) {
+    status.textContent = "Video creation error: " +
       (error.message || String(error));
   } finally {
     button.disabled = false;
