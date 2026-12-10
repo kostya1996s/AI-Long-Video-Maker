@@ -11,12 +11,12 @@ main{max-width:850px;margin:45px auto;padding:20px}
 header{text-align:center;margin-bottom:35px}
 h1{font-size:36px;margin-bottom:10px}
 header p{color:#9ca9c9}
-.panel{background:#151d33;border:1px solid #293552;border-radius:18px;padding:25px}
+.panel{background:#151d33;border:1px solid #293552;border-radius:18px;padding:25px;margin-bottom:20px}
 label{display:block;margin:18px 0 8px;font-weight:bold}
 input,select,button,textarea{width:100%;padding:14px;border-radius:10px;border:1px solid #394765;background:#0d1427;color:white;font-size:16px}
 button{margin-top:22px;background:#7658ed;border:0;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5}
-#status,#voiceStatus{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
+#status,#voiceStatus,#engineStatus{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
 #result{display:none;margin-top:25px}
 #script{min-height:350px;line-height:1.6;white-space:pre-wrap}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -28,26 +28,24 @@ a{color:#b8a8ff}
 </head>
 <body>
 <main>
+
 <header>
 <h1>AI Long Video Maker</h1>
-<p>Create documentary scripts for YouTube with Gemini AI</p>
+<p>Create documentary videos with Gemini AI</p>
 </header>
 
 <section class="panel">
 <label for="topic">Video topic</label>
-<input id="topic" maxlength="500" placeholder="Example: The hidden mysteries of the deep ocean">
+<input id="topic" maxlength="500" placeholder="The Mysteries of the Deep Ocean">
 
 <label for="duration">Video duration</label>
 <select id="duration">
 <option value="10">10 minutes</option>
-<option value="20">20 minutes</option>
-<option value="30">30 minutes</option>
-<option value="60">60 minutes</option>
 </select>
 
 <button id="generate" onclick="generateScript()">Generate script</button>
 <div id="status"></div>
-<p class="small">The script is generated in English. Generation may take some time.</p>
+<p class="small">The script is generated in English.</p>
 </section>
 
 <section id="result" class="panel">
@@ -67,6 +65,14 @@ a{color:#b8a8ff}
 <a id="audioLink" href="#" target="_blank">Open or download audio file</a>
 </div>
 </section>
+
+<section class="panel">
+<h2>Automatic video engine</h2>
+<p class="small">Load the free FFmpeg video engine into your browser.</p>
+<button id="loadEngineButton" onclick="loadVideoEngine()">Load video engine</button>
+<div id="engineStatus">Video engine is not loaded.</div>
+</section>
+
 </main>
 
 <script>
@@ -96,7 +102,7 @@ function generateScript() {
     button.disabled = false;
 
     if (!data || !data.ok) {
-      status.textContent = "Error: " + (data?.error || "Unknown error");
+      status.textContent = "Error: " + ((data && data.error) || "Unknown error");
       return;
     }
 
@@ -109,13 +115,13 @@ function generateScript() {
 
   const script = document.createElement("script");
   script.id = callbackName;
-
   script.onerror = function() {
     button.disabled = false;
     status.textContent = "Could not connect to the server. Check the connection.";
     delete window[callbackName];
     script.remove();
   };
+
   script.src = BACKEND_URL +
     "?topic=" + encodeURIComponent(topic) +
     "&duration=" + encodeURIComponent(duration);
@@ -135,7 +141,7 @@ function generateVoiceover() {
   }
 
   if (text.length > 15000) {
-    status.textContent = "This script is too long for the current voice-over version. Please use a shorter script.";
+    status.textContent = "This script is too long for the current voice-over version.";
     return;
   }
 
@@ -151,7 +157,7 @@ function generateVoiceover() {
     button.disabled = false;
 
     if (!data || !data.ok) {
-      status.textContent = "Voice-over error: " + (data?.error || "Unknown error");
+      status.textContent = "Voice-over error: " + ((data && data.error) || "Unknown error");
       return;
     }
 
@@ -193,7 +199,78 @@ function downloadScript() {
   link.click();
   URL.revokeObjectURL(url);
 }
+
+let ffmpegInstance = null;
+
+async function loadVideoEngine() {
+  const button = document.getElementById("loadEngineButton");
+  const status = document.getElementById("engineStatus");
+
+  if (ffmpegInstance) {
+    status.textContent = "Video engine is already loaded and ready.";
+    return;
+  }
+
+  if (!window.FFmpegWASM || !window.FFmpegWASM.FFmpeg) {
+    status.textContent = "FFmpeg library not found. Refresh the page and try again.";
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Downloading video engine. This may take a few minutes...";
+
+  try {
+    const FFmpeg = window.FFmpegWASM.FFmpeg;
+    const ffmpeg = new FFmpeg();
+
+    ffmpeg.on("log", function(event) {
+      if (event && event.message) {
+        status.textContent = "Loading video engine...\n" + event.message;
+      }
+    });
+
+    const baseURL =
+      "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
+
+    async function makeBlobURL(url, type) {
+      const response = await fetch(url);
+
+      if (!response.ok) {
+        throw new Error("Could not download: " + url);
+      }
+
+      const blob = await response.blob();
+      return URL.createObjectURL(
+        new Blob([blob], {type: type})
+      );
+    }
+
+    const coreURL = await makeBlobURL(
+      baseURL + "/ffmpeg-core.js",
+      "text/javascript"
+    );
+
+    const wasmURL = await makeBlobURL(
+      baseURL + "/ffmpeg-core.wasm",
+      "application/wasm"
+    );
+
+    await ffmpeg.load({
+      coreURL: coreURL,
+      wasmURL: wasmURL
+    });
+    ffmpegInstance = ffmpeg;
+    status.textContent = "Video engine loaded successfully. Ready for the next step.";
+  } catch (error) {
+    status.textContent = "Engine loading error: " +
+      (error.message || String(error));
+  } finally {
+    button.disabled = false;
+  }
+}
 </script>
-  <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/umd/ffmpeg.js"></script>
+
+<script src="https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/umd/ffmpeg.js"></script>
+
 </body>
 </html>
