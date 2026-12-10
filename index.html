@@ -1,0 +1,143 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Long Video Maker</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090b12;color:#f5f5f7;font-family:Arial,sans-serif}
+header{padding:22px 6%;border-bottom:1px solid #252839;display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:21px;font-weight:bold;color:#a78bfa}
+.status{font-size:12px;color:#a3e6bb}
+main{max-width:1100px;margin:auto;padding:35px 18px}
+h1{font-size:32px;margin-bottom:8px}
+.sub{color:#969bad;margin-bottom:30px}
+.panel{background:#131724;border:1px solid #292e40;border-radius:15px;padding:22px;margin-bottom:20px}
+h2{font-size:19px;margin-top:0}
+label{display:block;margin:17px 0 8px;color:#c5c8d5;font-size:14px}
+input,select,textarea{width:100%;padding:14px;border-radius:9px;border:1px solid #34394d;background:#0d111d;color:white;font-size:15px}
+textarea{min-height:100px;resize:vertical}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+button{border:0;border-radius:9px;padding:15px 20px;background:#7955e8;color:white;font-weight:bold;font-size:15px;cursor:pointer;margin-top:18px}
+button:hover{background:#9678f2}
+.secondary{background:#292e40}
+.scene{padding:15px;border:1px solid #30364a;border-radius:10px;margin-top:12px;background:#101521}
+.scene h3{font-size:15px;color:#c3aaff}
+.scene p{color:#b5bacb;font-size:14px;line-height:1.6}
+.muted{color:#969bad;font-size:13px}
+footer{text-align:center;padding:25px;color:#74798b;font-size:12px}
+@media(max-width:600px){.grid{grid-template-columns:1fr}h1{font-size:26px}header{padding:18px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">✦ AI LONG VIDEO MAKER</div>
+  <div class="status">● ONLINE</div>
+</header>
+
+<main>
+<h1>Создай длинное AI-видео</h1>
+<p class="sub">Твоя студия создания документальных видео для YouTube.</p>
+
+<section class="panel">
+<h2>🎬 Настройки проекта</h2>
+
+<label>Название проекта</label>
+<input id="project" placeholder="Например: Secrets of the Universe">
+
+<label>Тема видео</label>
+<textarea id="topic" placeholder="Напиши тему будущего видео..."></textarea>
+
+<div class="grid">
+<div>
+<label>Продолжительность</label>
+<select id="duration">
+<option value="10">10 минут</option>
+<option value="20" selected>20 минут</option>
+<option value="30">30 минут</option>
+<option value="60">60 минут</option>
+</select>
+</div>
+<div>
+<label>Язык</label>
+<select id="language">
+<option value="English">English</option>
+<option value="Russian">Русский</option>
+</select>
+</div>
+<div>
+<label>Стиль видео</label>
+<select id="style">
+<option>Documentary</option>
+<option>Science & Mystery</option>
+<option>Dark Cinematic</option>
+<option>History</option>
+<option>Space</option>
+</select>
+</div>
+<div>
+<label>Формат</label>
+<select id="format">
+<option>16:9 YouTube</option>
+<option>9:16 Shorts</option>
+</select>
+</div>
+</div>
+
+<button onclick="makePlan()">✦ Создать план видео</button>
+</section>
+
+<section class="panel">
+<h2>📋 Сценарный план</h2>
+<p class="muted">Здесь появится структура будущего видео.</p>
+<div id="output">
+<p class="muted">Сначала введи тему и нажми «Создать план видео».</p>
+</div>
+<button class="secondary" onclick="copyPlan()">Копировать план</button>
+</section>
+
+<section class="panel">
+<h2>🎙️ Следующие этапы</h2>
+<div class="scene"><h3>01 — AI Script</h3><p>Создание полноценного сценария.</p></div>
+<div class="scene"><h3>02 — AI Voice</h3><p>Английская озвучка текста.</p></div>
+<div class="scene"><h3>03 — Visual Scenes</h3><p>Подбор и создание видеосцен.</p></div>
+<div class="scene"><h3>04 — Video Editor</h3><p>Музыка, субтитры и монтаж.</p></div>
+<div class="scene"><h3>05 — Export MP4</h3><p>Подготовка готового видео для YouTube.</p></div>
+</section>
+</main>
+
+<footer>AI LONG VIDEO MAKER · YOUR CREATIVE STUDIO</footer>
+
+<script>
+function makePlan(){
+ const topic=document.getElementById('topic').value.trim();
+ const duration=Number(document.getElementById('duration').value);
+ const language=document.getElementById('language').value;
+ const style=document.getElementById('style').value;
+ const format=document.getElementById('format').value;
+ const project=document.getElementById('project').value.trim();
+ if(!topic){alert('Сначала введи тему видео!');return;}
+ const count=Math.max(5,Math.ceil(duration/2));
+ let result=`PROJECT: ${project||topic}\nTOPIC: ${topic}\nDURATION: ${duration} minutes\nLANGUAGE: ${language}\nSTYLE: ${style}\nFORMAT: ${format}\n\n`;
+ let html='';
+ for(let i=0;i<count;i++){
+  let start=Math.round(i*duration/count);
+  let end=Math.round((i+1)*duration/count);
+  let title=i===0?'Introduction':i===count-1?'Conclusion':`Main Chapter ${i}`;
+  result+=`${i+1}. ${title} (${start}:00 - ${end}:00)\nTopic: ${topic}\n\n`;
+  html+=`<div class="scene"><h3>${String(i+1).padStart(2,'0')} — ${title}</h3><p>Время: ${start}:00 – ${end}:00</p><p>Тема сцены: ${topic}</p><p class="muted">Стиль: ${style} · Язык: ${language}</p></div>`;
+ }
+ window.currentPlan=result;
+ document.getElementById('output').innerHTML=html;
+}
+function copyPlan(){
+ if(!window.currentPlan){alert('Сначала создай план!');return;}
+ if(navigator.clipboard){
+  navigator.clipboard.writeText(window.currentPlan).then(()=>alert('План скопирован!')).catch(()=>alert('Не удалось скопировать.'));
+ }else{alert('Открой сайт в браузере с поддержкой копирования.');}
+}
+</script>
+</body>
+</html>
