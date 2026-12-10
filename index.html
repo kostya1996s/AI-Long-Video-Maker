@@ -94,7 +94,7 @@ video{width:100%;border-radius:10px;margin-top:12px;background:#000}
 <input id="audioFile" type="file" accept=".wav,audio/wav,audio/x-wav">
 <div id="audioFileStatus">No audio file selected.</div>
 
-<p class="small">The video will use the first three underwater clips and repeat them until the voice-over ends.</p>
+<p class="small">The video uses available ocean clips to create different 10-second scenes. If the voice-over is longer than the scene sequence, the sequence repeats.</p>
 
 <button id="makeVideoButton" onclick="makeVideo()">Create video with voice-over</button>
 <div id="videoStatus"></div>
@@ -113,6 +113,8 @@ const BACKEND_URL = "https://script.google.com/macros/s/AKfycbxYXbdntYbXICPnVg-r
 let oceanClips = [];
 let ffmpegInstance = null;
 let videoURL = null;
+let ffmpegCoreBlobURL = null;
+let ffmpegWasmBlobURL = null;
 
 function jsonp(url, callbackName, onSuccess, onError) {
   window[callbackName] = function(data) {
@@ -232,6 +234,7 @@ function loadOceanClips() {
     "oceanClipsCallback",
     function(data) {
       button.disabled = false;
+
       if (!data || !data.ok) {
         status.textContent = "Search error: " + ((data && data.error) || "Unknown error");
         return;
@@ -246,7 +249,7 @@ function loadOceanClips() {
 
       status.textContent = "Found " + oceanClips.length + " video files.";
 
-      oceanClips.forEach(function(clip, index) {
+      oceanClips.forEach(function(clip) {
         const card = document.createElement("div");
         card.className = "clip";
 
@@ -292,6 +295,7 @@ function loadOceanClips() {
 
 function copyScript() {
   const text = document.getElementById("script").value;
+
   navigator.clipboard.writeText(text)
     .then(function() {
       alert("Script copied!");
@@ -306,9 +310,11 @@ function downloadScript() {
   const blob = new Blob([text], {type:"text/plain;charset=utf-8"});
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
+
   link.href = url;
   link.download = "documentary-script.txt";
   link.click();
+
   setTimeout(function() {
     URL.revokeObjectURL(url);
   }, 1000);
@@ -364,6 +370,7 @@ async function loadVideoEngine() {
 
     async function makeBlobURL(url, type) {
       const response = await fetch(url);
+
       if (!response.ok) {
         throw new Error("Could not download FFmpeg engine.");
       }
@@ -372,12 +379,19 @@ async function loadVideoEngine() {
       return URL.createObjectURL(new Blob([blob], {type:type}));
     }
 
-    const coreURL = await makeBlobURL(baseURL + "/ffmpeg-core.js", "text/javascript");
-    const wasmURL = await makeBlobURL(baseURL + "/ffmpeg-core.wasm", "application/wasm");
+    ffmpegCoreBlobURL = await makeBlobURL(
+      baseURL + "/ffmpeg-core.js",
+      "text/javascript"
+    );
+
+    ffmpegWasmBlobURL = await makeBlobURL(
+      baseURL + "/ffmpeg-core.wasm",
+      "application/wasm"
+    );
 
     await ffmpeg.load({
-      coreURL: coreURL,
-      wasmURL: wasmURL
+      coreURL: ffmpegCoreBlobURL,
+      wasmURL: ffmpegWasmBlobURL
     });
 
     ffmpegInstance = ffmpeg;
@@ -423,7 +437,7 @@ async function makeVideo() {
     const sceneFiles = [];
 
     for (let i = 0; i < clips.length; i++) {
-      const inputName = "input-scene-" + i + ".video";
+      const inputName = "input-scene-" + i + ".bin";
       const outputName = "scene-" + i + ".mp4";
 
       status.textContent =
@@ -485,7 +499,9 @@ async function makeVideo() {
       "Joining " + sceneFiles.length + " different scenes...";
 
     const concatText = sceneFiles
-      .map(name => "file '" + name + "'")
+      .map(function(name) {
+        return "file '" + name + "'";
+      })
       .join("\n");
 
     await ffmpegInstance.writeFile(
@@ -538,20 +554,19 @@ async function makeVideo() {
 
     status.textContent = "Preparing finished MP4...";
 
-    const output = await ffmpegInstance.readFile(
-      "ocean-documentary.mp4"
-    );
+    const output = await ffmpegInstance.readFile("ocean-documentary.mp4");
 
     if (!output || output.length === 0) {
       throw new Error("The finished MP4 is empty.");
     }
+
     if (videoURL) {
       URL.revokeObjectURL(videoURL);
     }
 
     const videoBlob = new Blob(
       [output],
-      {type: "video/mp4"}
+      {type:"video/mp4"}
     );
 
     videoURL = URL.createObjectURL(videoBlob);
@@ -572,151 +587,6 @@ async function makeVideo() {
       (error.message || String(error)) +
       "\nRefresh the page and load the video engine again if needed.";
 
-  } finally {
-    button.disabled = false;
-  }
-}
-
-  if (!Array.isArray(oceanClips) || oceanClips.length < 3) {
-    status.textContent = "First click Find ocean videos. At least 3 videos are needed.";
-    return;
-  }
-
-  if (!audioFile) {
-    status.textContent = "Please select your WAV voice-over file first.";
-    return;
-  }
-
-  if (audioFile.size > 100 * 1024 * 1024) {
-    status.textContent = "The WAV file is larger than 100 MB. This browser version cannot process it safely.";
-    return;
-  }
-
-  button.disabled = true;
-  result.style.display = "none";
-
-  try {
-    const clips = oceanClips.slice(0, 3);
-    const filters = [];
-
-    for (let i = 0; i < clips.length; i++) {
-      status.textContent = "Downloading underwater video " + (i + 1) + " of 3...";
-
-      const response = await fetch(clips[i].url);
-
-      if (!response.ok) {
-        throw new Error("Could not download video " + (i + 1));
-      }
-
-      const blob = await response.blob();
-
-      if (!blob.size || blob.size > 80 * 1024 * 1024) {
-        throw new Error("Video " + (i + 1) + " has an invalid size.");
-      }
-
-      const fileName = "ocean-clip-" + i + ".webm";
-
-      await ffmpegInstance.writeFile(
-        fileName,
-        new Uint8Array(await blob.arrayBuffer())
-      );
-
-      filters.push(
-        "[" + i + ":v]" +
-        "scale=640:360:force_original_aspect_ratio=decrease," +
-        "pad=640:360:(ow-iw)/2:(oh-ih)/2," +
-        "fps=24,setsar=1," +
-        "trim=duration=12,setpts=PTS-STARTPTS[v" + i + "]"
-      );
-    }
-
-    status.textContent = "Preparing the underwater video sequence...";
-
-    const filterInputs = "[v0][v1][v2]";
-    filters.push(filterInputs + "concat=n=3:v=1:a=0[outv]");
-
-    const baseArgs = [
-      "-i", "ocean-clip-0.webm",
-      "-i", "ocean-clip-1.webm",
-      "-i", "ocean-clip-2.webm",
-      "-filter_complex", filters.join(";"),
-      "-map", "[outv]",
-      "-an",
-      "-c:v", "mpeg4",
-      "-q:v", "7",
-      "-pix_fmt", "yuv420p",
-      "-r", "24",
-      "ocean-base.mp4"
-    ];
-
-    const baseExit = await ffmpegInstance.exec(baseArgs);
-
-    if (baseExit !== 0) {
-      throw new Error("Could not prepare the underwater clips.");
-    }
-
-    status.textContent = "Loading your WAV voice-over...";
-
-    const audioBytes = new Uint8Array(await audioFile.arrayBuffer());
-    await ffmpegInstance.writeFile("voiceover.wav", audioBytes);
-
-    status.textContent = "Creating the full video. This can take a long time...";
-
-    ffmpegInstance.on("progress", function(event) {
-      if (event && typeof event.progress === "number") {
-        const percent = Math.max(0, Math.min(100, Math.round(event.progress * 100)));
-        status.textContent = "Rendering documentary: " + percent + "%";
-      }
-    });
-
-    const finalExit = await ffmpegInstance.exec([
-      "-stream_loop", "-1",
-      "-i", "ocean-base.mp4",
-      "-i", "voiceover.wav",
-      "-map", "0:v:0",
-      "-map", "1:a:0",
-      "-c:v", "mpeg4",
-      "-q:v", "7",
-      "-pix_fmt", "yuv420p",
-      "-r", "24",
-      "-c:a", "aac",
-      "-b:a", "128k",
-      "-shortest",
-      "-movflags", "+faststart",
-      "ocean-documentary.mp4"
-    ]);
-
-    if (finalExit !== 0) {
-      throw new Error("FFmpeg could not create the final video.");
-    }
-
-    status.textContent = "Preparing the finished MP4...";
-
-    const output = await ffmpegInstance.readFile("ocean-documentary.mp4");
-
-    if (!output || output.length === 0) {
-      throw new Error("The finished MP4 is empty.");
-    }
-
-    if (videoURL) {
-      URL.revokeObjectURL(videoURL);
-    }
-
-    const videoBlob = new Blob([output], {type:"video/mp4"});
-    videoURL = URL.createObjectURL(videoBlob);
-
-    document.getElementById("testPreview").src = videoURL;
-    document.getElementById("videoDownload").href = videoURL;
-    result.style.display = "block";
-
-    status.textContent =
-      "Success! Video and voice-over combined. File size: " +
-      (output.length / 1024 / 1024).toFixed(1) + " MB.";
-
-  } catch (error) {
-    status.textContent = "Video creation error: " +
-      (error.message || String(error)) +
-      "\nTry refreshing the page and loading the engine again if the browser runs out of memory.";
   } finally {
     button.disabled = false;
   }
