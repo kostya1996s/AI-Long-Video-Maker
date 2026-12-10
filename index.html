@@ -1,142 +1,133 @@
 
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI Long Video Maker</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#090b12;color:#f5f5f7;font-family:Arial,sans-serif}
-header{padding:22px 6%;border-bottom:1px solid #252839;display:flex;justify-content:space-between;align-items:center}
-.logo{font-size:21px;font-weight:bold;color:#a78bfa}
-.status{font-size:12px;color:#a3e6bb}
-main{max-width:1100px;margin:auto;padding:35px 18px}
-h1{font-size:32px;margin-bottom:8px}
-.sub{color:#969bad;margin-bottom:30px}
-.panel{background:#131724;border:1px solid #292e40;border-radius:15px;padding:22px;margin-bottom:20px}
-h2{font-size:19px;margin-top:0}
-label{display:block;margin:17px 0 8px;color:#c5c8d5;font-size:14px}
-input,select,textarea{width:100%;padding:14px;border-radius:9px;border:1px solid #34394d;background:#0d111d;color:white;font-size:15px}
-textarea{min-height:100px;resize:vertical}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
-button{border:0;border-radius:9px;padding:15px 20px;background:#7955e8;color:white;font-weight:bold;font-size:15px;cursor:pointer;margin-top:18px}
-button:hover{background:#9678f2}
-.secondary{background:#292e40}
-.scene{padding:15px;border:1px solid #30364a;border-radius:10px;margin-top:12px;background:#101521}
-.scene h3{font-size:15px;color:#c3aaff}
-.scene p{color:#b5bacb;font-size:14px;line-height:1.6}
-.muted{color:#969bad;font-size:13px}
-footer{text-align:center;padding:25px;color:#74798b;font-size:12px}
-@media(max-width:600px){.grid{grid-template-columns:1fr}h1{font-size:26px}header{padding:18px}}
+body{margin:0;background:#0b1020;color:#eef2ff;font-family:Arial,sans-serif}
+main{max-width:850px;margin:45px auto;padding:20px}
+header{text-align:center;margin-bottom:35px}
+h1{font-size:36px;margin-bottom:10px}
+header p{color:#9ca9c9}
+.panel{background:#151d33;border:1px solid #293552;border-radius:18px;padding:25px}
+label{display:block;margin:18px 0 8px;font-weight:bold}
+input,select,button,textarea{width:100%;padding:14px;border-radius:10px;border:1px solid #394765;background:#0d1427;color:white;font-size:16px}
+button{margin-top:22px;background:#7658ed;border:0;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5}
+#status{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
+#result{display:none;margin-top:25px}
+#script{min-height:350px;line-height:1.6;white-space:pre-wrap}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.actions button{flex:1}
+.small{font-size:13px;color:#8998bb;margin-top:15px}
 </style>
 </head>
 <body>
+<main>
 <header>
-  <div class="logo">✦ AI LONG VIDEO MAKER</div>
-  <div class="status">● ONLINE</div>
+<h1>AI Long Video Maker</h1>
+<p>Create documentary scripts for YouTube with Gemini AI</p>
 </header>
 
-<main>
-<h1>Создай длинное AI-видео</h1>
-<p class="sub">Твоя студия создания документальных видео для YouTube.</p>
-
 <section class="panel">
-<h2>🎬 Настройки проекта</h2>
+<label for="topic">Video topic</label>
+<input id="topic" maxlength="500" placeholder="Example: The hidden mysteries of the deep ocean">
 
-<label>Название проекта</label>
-<input id="project" placeholder="Например: Secrets of the Universe">
-
-<label>Тема видео</label>
-<textarea id="topic" placeholder="Напиши тему будущего видео..."></textarea>
-
-<div class="grid">
-<div>
-<label>Продолжительность</label>
+<label for="duration">Video duration</label>
 <select id="duration">
-<option value="10">10 минут</option>
-<option value="20" selected>20 минут</option>
-<option value="30">30 минут</option>
-<option value="60">60 минут</option>
+<option value="10">10 minutes</option>
+<option value="20">20 minutes</option>
+<option value="30">30 minutes</option>
+<option value="60">60 minutes</option>
 </select>
-</div>
-<div>
-<label>Язык</label>
-<select id="language">
-<option value="English">English</option>
-<option value="Russian">Русский</option>
-</select>
-</div>
-<div>
-<label>Стиль видео</label>
-<select id="style">
-<option>Documentary</option>
-<option>Science & Mystery</option>
-<option>Dark Cinematic</option>
-<option>History</option>
-<option>Space</option>
-</select>
-</div>
-<div>
-<label>Формат</label>
-<select id="format">
-<option>16:9 YouTube</option>
-<option>9:16 Shorts</option>
-</select>
-</div>
-</div>
 
-<button onclick="makePlan()">✦ Создать план видео</button>
+<button id="generate" onclick="generateScript()">Generate script</button>
+<div id="status"></div>
+<p class="small">The script is generated in English. Generation may take some time.</p>
 </section>
 
-<section class="panel">
-<h2>📋 Сценарный план</h2>
-<p class="muted">Здесь появится структура будущего видео.</p>
-<div id="output">
-<p class="muted">Сначала введи тему и нажми «Создать план видео».</p>
+<section id="result" class="panel">
+<h2>Your documentary script</h2>
+<textarea id="script" readonly></textarea>
+<div class="actions">
+<button onclick="copyScript()">Copy script</button>
+<button onclick="downloadScript()">Download TXT</button>
 </div>
-<button class="secondary" onclick="copyPlan()">Копировать план</button>
-</section>
-
-<section class="panel">
-<h2>🎙️ Следующие этапы</h2>
-<div class="scene"><h3>01 — AI Script</h3><p>Создание полноценного сценария.</p></div>
-<div class="scene"><h3>02 — AI Voice</h3><p>Английская озвучка текста.</p></div>
-<div class="scene"><h3>03 — Visual Scenes</h3><p>Подбор и создание видеосцен.</p></div>
-<div class="scene"><h3>04 — Video Editor</h3><p>Музыка, субтитры и монтаж.</p></div>
-<div class="scene"><h3>05 — Export MP4</h3><p>Подготовка готового видео для YouTube.</p></div>
 </section>
 </main>
 
-<footer>AI LONG VIDEO MAKER · YOUR CREATIVE STUDIO</footer>
-
 <script>
-function makePlan(){
- const topic=document.getElementById('topic').value.trim();
- const duration=Number(document.getElementById('duration').value);
- const language=document.getElementById('language').value;
- const style=document.getElementById('style').value;
- const format=document.getElementById('format').value;
- const project=document.getElementById('project').value.trim();
- if(!topic){alert('Сначала введи тему видео!');return;}
- const count=Math.max(5,Math.ceil(duration/2));
- let result=`PROJECT: ${project||topic}\nTOPIC: ${topic}\nDURATION: ${duration} minutes\nLANGUAGE: ${language}\nSTYLE: ${style}\nFORMAT: ${format}\n\n`;
- let html='';
- for(let i=0;i<count;i++){
-  let start=Math.round(i*duration/count);
-  let end=Math.round((i+1)*duration/count);
-  let title=i===0?'Introduction':i===count-1?'Conclusion':`Main Chapter ${i}`;
-  result+=`${i+1}. ${title} (${start}:00 - ${end}:00)\nTopic: ${topic}\n\n`;
-  html+=`<div class="scene"><h3>${String(i+1).padStart(2,'0')} — ${title}</h3><p>Время: ${start}:00 – ${end}:00</p><p>Тема сцены: ${topic}</p><p class="muted">Стиль: ${style} · Язык: ${language}</p></div>`;
- }
- window.currentPlan=result;
- document.getElementById('output').innerHTML=html;
+const BACKEND_URL = "https://script.google.com/macros/s/AKfycbx93SjhN9DcNgcc6xClmsoOFJ1Y95Btafh9uBVs64LgzcfSMoEDsahz3S3MP1ib3Mv4/exec";
+
+function generateScript() {
+  const topic = document.getElementById("topic").value.trim();
+  const duration = document.getElementById("duration").value;
+  const button = document.getElementById("generate");
+  const status = document.getElementById("status");
+  const result = document.getElementById("result");
+
+  if (!topic) {
+    status.textContent = "Please enter a video topic.";
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Generating your script. Please wait...";
+  result.style.display = "none";
+
+  const callbackName = "showResult_" + Date.now();
+
+  window[callbackName] = function(data) {
+    delete window[callbackName];
+    document.getElementById(callbackName)?.remove();
+    button.disabled = false;
+
+    if (!data || !data.ok) {
+      status.textContent = "Error: " + (data?.error || "Unknown error");
+      return;
+    }
+
+    document.getElementById("script").value = data.script || "";
+    result.style.display = "block";
+    status.textContent = "Script generated successfully!";
+  };
+
+  const script = document.createElement("script");
+  script.id = callbackName;
+  script.onerror = function() {
+    button.disabled = false;
+    status.textContent = "Could not connect to the server. Check your internet connection and deployment.";
+    delete window[callbackName];
+    script.remove();
+  };
+
+  script.src = BACKEND_URL +
+    "?callback=" + encodeURIComponent(callbackName) +
+    "&topic=" + encodeURIComponent(topic) +
+    "&duration=" + encodeURIComponent(duration);
+
+  document.body.appendChild(script);
 }
-function copyPlan(){
- if(!window.currentPlan){alert('Сначала создай план!');return;}
- if(navigator.clipboard){
-  navigator.clipboard.writeText(window.currentPlan).then(()=>alert('План скопирован!')).catch(()=>alert('Не удалось скопировать.'));
- }else{alert('Открой сайт в браузере с поддержкой копирования.');}
+
+function copyScript() {
+  const text = document.getElementById("script").value;
+  navigator.clipboard.writeText(text)
+    .then(() => alert("Script copied!"))
+    .catch(() => alert("Copy failed. Select and copy the text manually."));
+}
+
+function downloadScript() {
+  const text = document.getElementById("script").value;
+  const blob = new Blob([text], {type:"text/plain;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "documentary-script.txt";
+  link.click();
+  URL.revokeObjectURL(url);
 }
 </script>
 </body>
