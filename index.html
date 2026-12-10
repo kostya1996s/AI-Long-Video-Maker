@@ -487,6 +487,123 @@ async function makeVideo() {
     button.disabled = false;
   }
 }
+// New multi-clip video creator
+async function makeVideo() {
+  const button = document.getElementById("makeVideoButton");
+  const status = document.getElementById("videoStatus");
+  const result = document.getElementById("videoResult");
+
+  if (!ffmpegInstance) {
+    status.textContent = "First click Load video engine.";
+    return;
+  }
+
+  if (!oceanClips || oceanClips.length < 3) {
+    status.textContent = "First click Find ocean videos. At least 3 videos are needed.";
+    return;
+  }
+
+  button.disabled = true;
+  result.style.display = "none";
+
+  try {
+    const clips = oceanClips.slice(0, 3);
+    const inputs = [];
+    const filters = [];
+
+    for (let i = 0; i < clips.length; i++) {
+      status.textContent = "Downloading underwater video " + (i + 1) + " of 3...";
+
+      const response = await fetch(clips[i].url);
+
+      if (!response.ok) {
+        throw new Error("Could not download video " + (i + 1));
+      }
+
+      const blob = await response.blob();
+
+      if (!blob.size || blob.size > 80 * 1024 * 1024) {
+        throw new Error("Video " + (i + 1) + " has an invalid size.");
+      }
+
+      const fileName = "ocean-clip-" + i + ".webm";
+      await ffmpegInstance.writeFile(
+        fileName,
+        new Uint8Array(await blob.arrayBuffer())
+      );
+
+      inputs.push(fileName);
+
+      filters.push(
+        "[" + i + ":v]" +
+        "scale=640:360:force_original_aspect_ratio=decrease," +
+        "pad=640:360:(ow-iw)/2:(oh-ih)/2," +
+        "fps=24,setsar=1," +
+        "trim=duration=12,setpts=PTS-STARTPTS[v" + i + "]"
+      );
+    }
+
+    const concatInputs = clips.map(function(_, i) {
+      return "[v" + i + "]";
+    }).join("");
+
+    filters.push(
+      concatInputs + "concat=n=3:v=1:a=0[outv]"
+    );
+
+    status.textContent = "Combining 3 underwater videos...";
+
+    const args = [];
+
+    inputs.forEach(function(file) {
+      args.push("-i", file);
+    });
+
+    args.push(
+      "-filter_complex", filters.join(";"),
+      "-map", "[outv]",
+      "-c:v", "mpeg4",
+      "-q:v", "5",
+      "-pix_fmt", "yuv420p",
+      "-an",
+      "-movflags", "+faststart",
+      "ocean-documentary.mp4"
+    );
+
+    const exitCode = await ffmpegInstance.exec(args);
+
+    if (exitCode !== 0) {
+      throw new Error("FFmpeg could not combine the videos.");
+    }
+
+    const output = await ffmpegInstance.readFile("ocean-documentary.mp4");
+
+    if (!output || output.length === 0) {
+      throw new Error("The finished MP4 is empty.");
+    }
+
+    if (videoURL) {
+      URL.revokeObjectURL(videoURL);
+    }
+
+    const videoBlob = new Blob([output], {type: "video/mp4"});
+    videoURL = URL.createObjectURL(videoBlob);
+
+    document.getElementById("testPreview").src = videoURL;
+    document.getElementById("videoDownload").href = videoURL;
+    result.style.display = "block";
+
+    status.textContent =
+      "Success! Three underwater clips combined. Duration: about 36 seconds. File size: " +
+      (output.length / 1024 / 1024).toFixed(2) + " MB.";
+
+  } catch (error) {
+    status.textContent = "Video creation error: " +
+      (error.message || String(error));
+  } finally {
+    button.disabled = false;
+  }
+}
 </script>
 
 <script src="./ffmpeg.js"></script>
