@@ -16,7 +16,7 @@ label{display:block;margin:18px 0 8px;font-weight:bold}
 input,select,button,textarea{width:100%;padding:14px;border-radius:10px;border:1px solid #394765;background:#0d1427;color:white;font-size:16px}
 button{margin-top:22px;background:#7658ed;border:0;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5}
-#status,#voiceStatus,#engineStatus,#videoStatus{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
+#status,#voiceStatus,#engineStatus,#videoStatus,#clipsStatus{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
 #result{display:none;margin-top:25px}
 #script{min-height:350px;line-height:1.6;white-space:pre-wrap}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -24,6 +24,10 @@ button:disabled{opacity:.5}
 .small{font-size:13px;color:#8998bb;margin-top:15px}
 #audioResult,#videoResult{display:none;margin-top:20px;padding:15px;background:#0d1427;border-radius:10px}
 a{color:#b8a8ff}
+.clip{padding:15px;margin-top:12px;background:#0d1427;border:1px solid #394765;border-radius:10px}
+.clip h3{font-size:15px;overflow-wrap:anywhere}
+.clip p{font-size:13px;color:#aab7d8;overflow-wrap:anywhere}
+.clip a{display:inline-block;margin-top:8px}
 </style>
 </head>
 <body>
@@ -67,6 +71,14 @@ a{color:#b8a8ff}
 </section>
 
 <section class="panel">
+<h2>Ocean Footage Library</h2>
+<p class="small">Find real ocean documentary footage from Wikimedia Commons.</p>
+<button id="clipsButton" onclick="loadOceanClips()">Find ocean videos</button>
+<div id="clipsStatus"></div>
+<div id="clipsList"></div>
+</section>
+
+<section class="panel">
 <h2>Automatic video engine</h2>
 <p class="small">Load the free FFmpeg video engine into your browser.</p>
 <button id="loadEngineButton" onclick="loadVideoEngine()">Load video engine</button>
@@ -90,8 +102,7 @@ a{color:#b8a8ff}
 
 <script>
 const BACKEND_URL = "https://script.google.com/macros/s/AKfycbxYXbdntYbXICPnVg-rsRBAW4H-eAuq6YTGHdleyRAzk9Oxk13DgLHbyGlQ-bhrl_q8/exec";
-
-function generateScript() {
+  function generateScript() {
   const topic = document.getElementById("topic").value.trim();
   const duration = document.getElementById("duration").value;
   const button = document.getElementById("generate");
@@ -113,6 +124,7 @@ function generateScript() {
     delete window[callbackName];
     document.getElementById(callbackName)?.remove();
     button.disabled = false;
+
     if (!data || !data.ok) {
       status.textContent = "Error: " + ((data && data.error) || "Unknown error");
       return;
@@ -195,6 +207,87 @@ function generateVoiceover() {
   document.body.appendChild(script);
 }
 
+function loadOceanClips() {
+  const button = document.getElementById("clipsButton");
+  const status = document.getElementById("clipsStatus");
+  const list = document.getElementById("clipsList");
+
+  button.disabled = true;
+  status.textContent = "Searching for ocean videos. Please wait...";
+  list.replaceChildren();
+
+  const callbackName = "oceanClipsCallback";
+
+  window[callbackName] = function(data) {
+    delete window[callbackName];
+    document.getElementById(callbackName)?.remove();
+    button.disabled = false;
+
+    if (!data || !data.ok) {
+      status.textContent = "Search error: " + ((data && data.error) || "Unknown error");
+      return;
+    }
+
+    const clips = Array.isArray(data.clips) ? data.clips : [];
+
+    if (clips.length === 0) {
+      status.textContent = "No videos were found.";
+      return;
+    }
+
+    status.textContent = "Found " + clips.length + " video files.";
+    clips.forEach(function(clip) {
+      const card = document.createElement("div");
+      card.className = "clip";
+
+      const title = document.createElement("h3");
+      title.textContent = clip.title || "Untitled video";
+
+      const license = document.createElement("p");
+      license.textContent = "License: " + (clip.license || "Not specified");
+
+      const artist = document.createElement("p");
+      artist.textContent = "Author: " + (clip.artist || "Not specified");
+
+      const videoLink = document.createElement("a");
+      videoLink.textContent = "Open video file";
+      videoLink.href = clip.url || "#";
+      videoLink.target = "_blank";
+      videoLink.rel = "noopener noreferrer";
+
+      const sourceLink = document.createElement("a");
+      sourceLink.textContent = "View source and license";
+      sourceLink.href = clip.source || "#";
+      sourceLink.target = "_blank";
+      sourceLink.rel = "noopener noreferrer";
+      sourceLink.style.marginLeft = "15px";
+
+      card.appendChild(title);
+      card.appendChild(license);
+      card.appendChild(artist);
+      card.appendChild(videoLink);
+      card.appendChild(sourceLink);
+      list.appendChild(card);
+    });
+  };
+
+  const script = document.createElement("script");
+  script.id = callbackName;
+
+  script.onerror = function() {
+    button.disabled = false;
+    status.textContent = "Could not connect to the video library.";
+    delete window[callbackName];
+    script.remove();
+  };
+
+  script.src = BACKEND_URL +
+    "?action=clips&callback=" + callbackName +
+    "&time=" + Date.now();
+
+  document.body.appendChild(script);
+}
+
 function copyScript() {
   const text = document.getElementById("script").value;
   navigator.clipboard.writeText(text)
@@ -245,11 +338,14 @@ async function loadVideoEngine() {
 
     const baseURL =
       "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
+
     async function makeBlobURL(url, type) {
       const response = await fetch(url);
+
       if (!response.ok) {
         throw new Error("Could not download: " + url);
       }
+
       const blob = await response.blob();
       return URL.createObjectURL(new Blob([blob], {type:type}));
     }
@@ -265,8 +361,8 @@ async function loadVideoEngine() {
     );
 
     await ffmpeg.load({
-      coreURL:coreURL,
-      wasmURL:wasmURL
+      coreURL: coreURL,
+      wasmURL: wasmURL
     });
 
     ffmpegInstance = ffmpeg;
@@ -278,8 +374,7 @@ async function loadVideoEngine() {
     button.disabled = false;
   }
 }
-
-async function createTestVideo() {
+  async function createTestVideo() {
   const button = document.getElementById("testVideoButton");
   const status = document.getElementById("videoStatus");
   const result = document.getElementById("videoResult");
