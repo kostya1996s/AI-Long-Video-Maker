@@ -26,6 +26,29 @@ button:disabled{opacity:.5}
 a{color:#b8a8ff}
 </style>
 </head>
+  <script>
+(function () {
+  var result = {
+    browser: navigator.userAgent,
+    webAssembly: typeof WebAssembly !== "undefined",
+    mediaRecorder: typeof MediaRecorder !== "undefined",
+    mp4: typeof MediaRecorder !== "undefined" &&
+      MediaRecorder.isTypeSupported("video/mp4"),
+    webm: typeof MediaRecorder !== "undefined" &&
+      MediaRecorder.isTypeSupported("video/webm"),
+    webCodecs: typeof VideoEncoder !== "undefined"
+  };
+
+  alert(
+    "Проверка Samsung:\n" +
+    "WebAssembly: " + result.webAssembly + "\n" +
+    "MediaRecorder: " + result.mediaRecorder + "\n" +
+    "MP4: " + result.mp4 + "\n" +
+    "WebM: " + result.webm + "\n" +
+    "WebCodecs: " + result.webCodecs
+  );
+})();
+</script>
 <body>
 <main>
 <header>
