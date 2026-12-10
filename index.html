@@ -16,12 +16,14 @@ label{display:block;margin:18px 0 8px;font-weight:bold}
 input,select,button,textarea{width:100%;padding:14px;border-radius:10px;border:1px solid #394765;background:#0d1427;color:white;font-size:16px}
 button{margin-top:22px;background:#7658ed;border:0;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5}
-#status{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
+#status,#voiceStatus{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
 #result{display:none;margin-top:25px}
 #script{min-height:350px;line-height:1.6;white-space:pre-wrap}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
 .actions button{flex:1}
 .small{font-size:13px;color:#8998bb;margin-top:15px}
+#audioResult{display:none;margin-top:20px;padding:15px;background:#0d1427;border-radius:10px}
+a{color:#b8a8ff}
 </style>
 </head>
 <body>
@@ -30,9 +32,11 @@ button:disabled{opacity:.5}
 <h1>AI Long Video Maker</h1>
 <p>Create documentary scripts for YouTube with Gemini AI</p>
 </header>
+
 <section class="panel">
 <label for="topic">Video topic</label>
 <input id="topic" maxlength="500" placeholder="Example: The hidden mysteries of the deep ocean">
+
 <label for="duration">Video duration</label>
 <select id="duration">
 <option value="10">10 minutes</option>
@@ -40,19 +44,31 @@ button:disabled{opacity:.5}
 <option value="30">30 minutes</option>
 <option value="60">60 minutes</option>
 </select>
+
 <button id="generate" onclick="generateScript()">Generate script</button>
 <div id="status"></div>
 <p class="small">The script is generated in English. Generation may take some time.</p>
 </section>
+
 <section id="result" class="panel">
 <h2>Your documentary script</h2>
 <textarea id="script" readonly></textarea>
+
 <div class="actions">
 <button onclick="copyScript()">Copy script</button>
 <button onclick="downloadScript()">Download TXT</button>
 </div>
+
+<button id="voiceButton" onclick="generateVoiceover()">Generate voice-over</button>
+<div id="voiceStatus"></div>
+
+<div id="audioResult">
+<p>Voice-over generated successfully!</p>
+<a id="audioLink" href="#" target="_blank">Open or download audio file</a>
+</div>
 </section>
 </main>
+
 <script>
 const BACKEND_URL = "https://script.google.com/macros/s/AKfycbxYXbdntYbXICPnVg-rsRBAW4H-eAuq6YTGHdleyRAzk9Oxk13DgLHbyGlQ-bhrl_q8/exec";
 
@@ -85,6 +101,8 @@ function generateScript() {
     }
 
     document.getElementById("script").value = data.script || "";
+    document.getElementById("voiceStatus").textContent = "";
+    document.getElementById("audioResult").style.display = "none";
     result.style.display = "block";
     status.textContent = "Script generated successfully!";
   };
@@ -98,10 +116,62 @@ function generateScript() {
     delete window[callbackName];
     script.remove();
   };
-
   script.src = BACKEND_URL +
     "?topic=" + encodeURIComponent(topic) +
     "&duration=" + encodeURIComponent(duration);
+
+  document.body.appendChild(script);
+}
+
+function generateVoiceover() {
+  const text = document.getElementById("script").value.trim();
+  const button = document.getElementById("voiceButton");
+  const status = document.getElementById("voiceStatus");
+  const audioResult = document.getElementById("audioResult");
+
+  if (!text) {
+    status.textContent = "Please generate a script first.";
+    return;
+  }
+
+  if (text.length > 15000) {
+    status.textContent = "This script is too long for the current voice-over version. Please use a shorter script.";
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Generating your English voice-over. Please wait...";
+  audioResult.style.display = "none";
+
+  const callbackName = "showResult";
+
+  window[callbackName] = function(data) {
+    delete window[callbackName];
+    document.getElementById(callbackName)?.remove();
+    button.disabled = false;
+
+    if (!data || !data.ok) {
+      status.textContent = "Voice-over error: " + (data?.error || "Unknown error");
+      return;
+    }
+
+    document.getElementById("audioLink").href = data.audioUrl;
+    audioResult.style.display = "block";
+    status.textContent = "Voice-over is ready!";
+  };
+
+  const script = document.createElement("script");
+  script.id = callbackName;
+
+  script.onerror = function() {
+    button.disabled = false;
+    status.textContent = "Could not connect to the voice-over server.";
+    delete window[callbackName];
+    script.remove();
+  };
+
+  script.src = BACKEND_URL +
+    "?action=tts&text=" + encodeURIComponent(text);
 
   document.body.appendChild(script);
 }
@@ -112,7 +182,8 @@ function copyScript() {
     .then(() => alert("Script copied!"))
     .catch(() => alert("Copy failed. Select and copy the text manually."));
 }
-  function downloadScript() {
+
+function downloadScript() {
   const text = document.getElementById("script").value;
   const blob = new Blob([text], {type:"text/plain;charset=utf-8"});
   const url = URL.createObjectURL(blob);
