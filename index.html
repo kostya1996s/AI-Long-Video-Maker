@@ -72,7 +72,7 @@ function generateScript() {
   status.textContent = "Generating your script. Please wait...";
   result.style.display = "none";
 
-  const callbackName = "showResult_" + Date.now();
+  const callbackName = "showResult";
 
   window[callbackName] = function(data) {
     delete window[callbackName];
@@ -100,8 +100,7 @@ function generateScript() {
   };
 
   script.src = BACKEND_URL +
-    "?callback=" + encodeURIComponent(callbackName) +
-    "&topic=" + encodeURIComponent(topic) +
+    "?topic=" + encodeURIComponent(topic) +
     "&duration=" + encodeURIComponent(duration);
 
   document.body.appendChild(script);
