@@ -7,27 +7,28 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b1020;color:#eef2ff;font-family:Arial,sans-serif}
-main{max-width:850px;margin:45px auto;padding:20px}
-header{text-align:center;margin-bottom:35px}
-h1{font-size:36px;margin-bottom:10px}
-header p{color:#9ca9c9}
-.panel{background:#151d33;border:1px solid #293552;border-radius:18px;padding:25px;margin-bottom:20px}
+main{max-width:850px;margin:35px auto;padding:20px}
+header{text-align:center;margin-bottom:30px}
+h1{font-size:34px}
+header p,.small{color:#9ca9c9}
+.panel{background:#151d33;border:1px solid #293552;border-radius:18px;padding:22px;margin-bottom:20px}
 label{display:block;margin:18px 0 8px;font-weight:bold}
 input,select,button,textarea{width:100%;padding:14px;border-radius:10px;border:1px solid #394765;background:#0d1427;color:white;font-size:16px}
-button{margin-top:22px;background:#7658ed;border:0;font-weight:bold;cursor:pointer}
+button{margin-top:18px;background:#7658ed;border:0;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5}
-#status,#voiceStatus,#engineStatus,#videoStatus,#clipsStatus{margin-top:18px;color:#aab7d8;white-space:pre-wrap}
-#result{display:none;margin-top:25px}
-#script{min-height:350px;line-height:1.6;white-space:pre-wrap}
+#status,#voiceStatus,#engineStatus,#videoStatus,#clipsStatus{margin-top:16px;color:#aab7d8;white-space:pre-wrap;overflow-wrap:anywhere}
+#result{display:none;margin-top:20px}
+#script{min-height:300px;line-height:1.5}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
 .actions button{flex:1}
-.small{font-size:13px;color:#8998bb;margin-top:15px}
+.small{font-size:13px}
 #audioResult,#videoResult{display:none;margin-top:20px;padding:15px;background:#0d1427;border-radius:10px}
-a{color:#b8a8ff}
+a{color:#b8a8ff;overflow-wrap:anywhere}
 .clip{padding:15px;margin-top:12px;background:#0d1427;border:1px solid #394765;border-radius:10px}
 .clip h3{font-size:15px;overflow-wrap:anywhere}
 .clip p{font-size:13px;color:#aab7d8;overflow-wrap:anywhere}
-.clip a{display:inline-block;margin-top:8px}
+.clip a{display:inline-block;margin:8px 12px 0 0}
+video{width:100%;border-radius:10px;margin-top:12px;background:#000}
 </style>
 </head>
 <body>
@@ -55,7 +56,6 @@ a{color:#b8a8ff}
 <section id="result" class="panel">
 <h2>Your documentary script</h2>
 <textarea id="script" readonly></textarea>
-
 <div class="actions">
 <button onclick="copyScript()">Copy script</button>
 <button onclick="downloadScript()">Download TXT</button>
@@ -66,7 +66,7 @@ a{color:#b8a8ff}
 
 <div id="audioResult">
 <p>Voice-over generated successfully!</p>
-<a id="audioLink" href="#" target="_blank">Open or download audio file</a>
+<a id="audioLink" href="#" target="_blank" rel="noopener">Open or download audio file</a>
 </div>
 </section>
 
@@ -80,21 +80,21 @@ a{color:#b8a8ff}
 
 <section class="panel">
 <h2>Automatic video engine</h2>
-<p class="small">Load the free FFmpeg video engine into your browser.</p>
+<p class="small">Load FFmpeg to process videos directly in your browser.</p>
 <button id="loadEngineButton" onclick="loadVideoEngine()">Load video engine</button>
 <div id="engineStatus">Video engine is not loaded.</div>
 
 <hr style="border-color:#293552;margin-top:25px">
 
-<h2>MP4 test</h2>
-<p class="small">Create a short test video to check MP4 rendering.</p>
-<button id="testVideoButton" onclick="createTestVideo()">Create test MP4</button>
+<h2>Automatic video creation</h2>
+<p class="small">Download the first found ocean video and convert it into an MP4 file.</p>
+<button id="makeVideoButton" onclick="makeVideo()">Download and create MP4</button>
 <div id="videoStatus"></div>
 
 <div id="videoResult">
-<p>Test video created successfully!</p>
-<video id="testPreview" controls style="width:100%;border-radius:10px"></video>
-<p><a id="videoDownload" href="#" download="test-video.mp4">Download MP4</a></p>
+<p>Your MP4 video is ready!</p>
+<video id="testPreview" controls></video>
+<p><a id="videoDownload" href="#" download="ocean-documentary.mp4">Download finished MP4</a></p>
 </div>
 </section>
 
@@ -102,12 +102,35 @@ a{color:#b8a8ff}
 
 <script>
 const BACKEND_URL = "https://script.google.com/macros/s/AKfycbxYXbdntYbXICPnVg-rsRBAW4H-eAuq6YTGHdleyRAzk9Oxk13DgLHbyGlQ-bhrl_q8/exec";
-  function generateScript() {
+
+let oceanClips = [];
+let ffmpegInstance = null;
+let videoURL = null;
+  function jsonp(url, callbackName, onSuccess, onError) {
+  window[callbackName] = function(data) {
+    delete window[callbackName];
+    document.getElementById(callbackName)?.remove();
+    onSuccess(data);
+  };
+
+  const script = document.createElement("script");
+  script.id = callbackName;
+  script.src = url;
+
+  script.onerror = function() {
+    delete window[callbackName];
+    script.remove();
+    onError();
+  };
+
+  document.body.appendChild(script);
+}
+
+function generateScript() {
   const topic = document.getElementById("topic").value.trim();
   const duration = document.getElementById("duration").value;
   const button = document.getElementById("generate");
   const status = document.getElementById("status");
-  const result = document.getElementById("result");
 
   if (!topic) {
     status.textContent = "Please enter a video topic.";
@@ -116,49 +139,38 @@ const BACKEND_URL = "https://script.google.com/macros/s/AKfycbxYXbdntYbXICPnVg-r
 
   button.disabled = true;
   status.textContent = "Generating your script. Please wait...";
-  result.style.display = "none";
+  document.getElementById("result").style.display = "none";
 
-  const callbackName = "showResult";
+  jsonp(
+    BACKEND_URL + "?topic=" + encodeURIComponent(topic) +
+    "&duration=" + encodeURIComponent(duration) +
+    "&callback=showResult",
+    "showResult",
+    function(data) {
+      button.disabled = false;
 
-  window[callbackName] = function(data) {
-    delete window[callbackName];
-    document.getElementById(callbackName)?.remove();
-    button.disabled = false;
+      if (!data || !data.ok) {
+        status.textContent = "Error: " + ((data && data.error) || "Unknown error");
+        return;
+      }
 
-    if (!data || !data.ok) {
-      status.textContent = "Error: " + ((data && data.error) || "Unknown error");
-      return;
+      document.getElementById("script").value = data.script || "";
+      document.getElementById("voiceStatus").textContent = "";
+      document.getElementById("audioResult").style.display = "none";
+      document.getElementById("result").style.display = "block";
+      status.textContent = "Script generated successfully!";
+    },
+    function() {
+      button.disabled = false;
+      status.textContent = "Could not connect to the server.";
     }
-
-    document.getElementById("script").value = data.script || "";
-    document.getElementById("voiceStatus").textContent = "";
-    document.getElementById("audioResult").style.display = "none";
-    result.style.display = "block";
-    status.textContent = "Script generated successfully!";
-  };
-
-  const script = document.createElement("script");
-  script.id = callbackName;
-
-  script.onerror = function() {
-    button.disabled = false;
-    status.textContent = "Could not connect to the server. Check the connection.";
-    delete window[callbackName];
-    script.remove();
-  };
-
-  script.src = BACKEND_URL +
-    "?topic=" + encodeURIComponent(topic) +
-    "&duration=" + encodeURIComponent(duration);
-
-  document.body.appendChild(script);
+  );
 }
 
 function generateVoiceover() {
   const text = document.getElementById("script").value.trim();
   const button = document.getElementById("voiceButton");
   const status = document.getElementById("voiceStatus");
-  const audioResult = document.getElementById("audioResult");
 
   if (!text) {
     status.textContent = "Please generate a script first.";
@@ -171,40 +183,30 @@ function generateVoiceover() {
   }
 
   button.disabled = true;
-  status.textContent = "Generating your English voice-over. Please wait...";
-  audioResult.style.display = "none";
+  status.textContent = "Generating voice-over with Charon. Please wait...";
+  document.getElementById("audioResult").style.display = "none";
 
-  const callbackName = "showResult";
+  jsonp(
+    BACKEND_URL + "?action=tts&text=" + encodeURIComponent(text) +
+    "&callback=showResult",
+    "showResult",
+    function(data) {
+      button.disabled = false;
 
-  window[callbackName] = function(data) {
-    delete window[callbackName];
-    document.getElementById(callbackName)?.remove();
-    button.disabled = false;
+      if (!data || !data.ok) {
+        status.textContent = "Voice-over error: " + ((data && data.error) || "Unknown error");
+        return;
+      }
 
-    if (!data || !data.ok) {
-      status.textContent = "Voice-over error: " + ((data && data.error) || "Unknown error");
-      return;
+      document.getElementById("audioLink").href = data.audioUrl;
+      document.getElementById("audioResult").style.display = "block";
+      status.textContent = "Voice-over is ready!";
+    },
+    function() {
+      button.disabled = false;
+      status.textContent = "Could not connect to the voice-over server.";
     }
-
-    document.getElementById("audioLink").href = data.audioUrl;
-    audioResult.style.display = "block";
-    status.textContent = "Voice-over is ready!";
-  };
-
-  const script = document.createElement("script");
-  script.id = callbackName;
-
-  script.onerror = function() {
-    button.disabled = false;
-    status.textContent = "Could not connect to the voice-over server.";
-    delete window[callbackName];
-    script.remove();
-  };
-
-  script.src = BACKEND_URL +
-    "?action=tts&text=" + encodeURIComponent(text);
-
-  document.body.appendChild(script);
+  );
 }
 
 function loadOceanClips() {
@@ -213,86 +215,93 @@ function loadOceanClips() {
   const list = document.getElementById("clipsList");
 
   button.disabled = true;
-  status.textContent = "Searching for ocean videos. Please wait...";
+  status.textContent = "Searching for ocean videos...";
   list.replaceChildren();
 
-  const callbackName = "oceanClipsCallback";
+  jsonp(
+    BACKEND_URL + "?action=clips&callback=oceanClipsCallback&time=" + Date.now(),
+    "oceanClipsCallback",
+    function(data) {
+      button.disabled = false;
 
-  window[callbackName] = function(data) {
-    delete window[callbackName];
-    document.getElementById(callbackName)?.remove();
-    button.disabled = false;
+      if (!data || !data.ok) {
+        status.textContent = "Search error: " + ((data && data.error) || "Unknown error");
+        return;
+      }
 
-    if (!data || !data.ok) {
-      status.textContent = "Search error: " + ((data && data.error) || "Unknown error");
-      return;
+      oceanClips = Array.isArray(data.clips) ? data.clips : [];
+
+      if (oceanClips.length === 0) {
+        status.textContent = "No videos were found.";
+        return;
+      }
+
+      status.textContent = "Found " + oceanClips.length + " video files.";
+
+      oceanClips.forEach(function(clip, index) {
+        const card = document.createElement("div");
+        card.className = "clip";
+        const title = document.createElement("h3");
+        title.textContent = clip.title || "Untitled video";
+
+        const license = document.createElement("p");
+        license.textContent = "License: " + (clip.license || "Not specified");
+
+        const artist = document.createElement("p");
+        artist.textContent = "Author: " + (clip.artist || "Not specified");
+
+        const videoLink = document.createElement("a");
+        videoLink.textContent = "Open video file";
+        videoLink.href = clip.url || "#";
+        videoLink.target = "_blank";
+        videoLink.rel = "noopener noreferrer";
+
+        const sourceLink = document.createElement("a");
+        sourceLink.textContent = "View source and license";
+        sourceLink.href = clip.source || "#";
+        sourceLink.target = "_blank";
+        sourceLink.rel = "noopener noreferrer";
+
+        const choose = document.createElement("button");
+        choose.textContent = index === 0 ? "Selected for MP4 creation" : "Use this video";
+        choose.onclick = function() {
+          oceanClips.selectedIndex = index;
+          document.querySelectorAll(".clip button").forEach(function(b) {
+            b.textContent = "Use this video";
+          });
+          choose.textContent = "Selected for MP4 creation";
+          status.textContent = "Selected video: " + (clip.title || "Video");
+        };
+
+        if (index === 0) {
+          oceanClips.selectedIndex = 0;
+        }
+
+        card.appendChild(title);
+        card.appendChild(license);
+        card.appendChild(artist);
+        card.appendChild(videoLink);
+        card.appendChild(sourceLink);
+        card.appendChild(choose);
+        list.appendChild(card);
+      });
+    },
+    function() {
+      button.disabled = false;
+      status.textContent = "Could not connect to the video library.";
     }
-
-    const clips = Array.isArray(data.clips) ? data.clips : [];
-
-    if (clips.length === 0) {
-      status.textContent = "No videos were found.";
-      return;
-    }
-
-    status.textContent = "Found " + clips.length + " video files.";
-    clips.forEach(function(clip) {
-      const card = document.createElement("div");
-      card.className = "clip";
-
-      const title = document.createElement("h3");
-      title.textContent = clip.title || "Untitled video";
-
-      const license = document.createElement("p");
-      license.textContent = "License: " + (clip.license || "Not specified");
-
-      const artist = document.createElement("p");
-      artist.textContent = "Author: " + (clip.artist || "Not specified");
-
-      const videoLink = document.createElement("a");
-      videoLink.textContent = "Open video file";
-      videoLink.href = clip.url || "#";
-      videoLink.target = "_blank";
-      videoLink.rel = "noopener noreferrer";
-
-      const sourceLink = document.createElement("a");
-      sourceLink.textContent = "View source and license";
-      sourceLink.href = clip.source || "#";
-      sourceLink.target = "_blank";
-      sourceLink.rel = "noopener noreferrer";
-      sourceLink.style.marginLeft = "15px";
-
-      card.appendChild(title);
-      card.appendChild(license);
-      card.appendChild(artist);
-      card.appendChild(videoLink);
-      card.appendChild(sourceLink);
-      list.appendChild(card);
-    });
-  };
-
-  const script = document.createElement("script");
-  script.id = callbackName;
-
-  script.onerror = function() {
-    button.disabled = false;
-    status.textContent = "Could not connect to the video library.";
-    delete window[callbackName];
-    script.remove();
-  };
-
-  script.src = BACKEND_URL +
-    "?action=clips&callback=" + callbackName +
-    "&time=" + Date.now();
-
-  document.body.appendChild(script);
+  );
 }
 
 function copyScript() {
   const text = document.getElementById("script").value;
   navigator.clipboard.writeText(text)
-    .then(() => alert("Script copied!"))
-    .catch(() => alert("Copy failed. Select and copy the text manually."));
+    .then(function() {
+      alert("Script copied!");
+    })
+    .catch(function() {
+      alert("Copy failed. Select and copy the text manually.");
+    });
 }
 
 function downloadScript() {
@@ -303,18 +312,17 @@ function downloadScript() {
   link.href = url;
   link.download = "documentary-script.txt";
   link.click();
-  URL.revokeObjectURL(url);
+  setTimeout(function() {
+    URL.revokeObjectURL(url);
+  }, 1000);
 }
-
-let ffmpegInstance = null;
-let testVideoURL = null;
 
 async function loadVideoEngine() {
   const button = document.getElementById("loadEngineButton");
   const status = document.getElementById("engineStatus");
 
   if (ffmpegInstance) {
-    status.textContent = "Video engine is already loaded and ready.";
+    status.textContent = "Video engine is already loaded.";
     return;
   }
 
@@ -332,101 +340,126 @@ async function loadVideoEngine() {
 
     ffmpeg.on("log", function(event) {
       if (event && event.message) {
-        status.textContent = "Loading video engine...\n" + event.message;
+        status.textContent = "FFmpeg: " + event.message;
       }
     });
 
-    const baseURL =
-      "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
+    const baseURL = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
 
     async function makeBlobURL(url, type) {
       const response = await fetch(url);
 
       if (!response.ok) {
-        throw new Error("Could not download: " + url);
+        throw new Error("Could not download FFmpeg engine.");
       }
 
       const blob = await response.blob();
       return URL.createObjectURL(new Blob([blob], {type:type}));
     }
 
-    const coreURL = await makeBlobURL(
-      baseURL + "/ffmpeg-core.js",
-      "text/javascript"
-    );
-
-    const wasmURL = await makeBlobURL(
-      baseURL + "/ffmpeg-core.wasm",
-      "application/wasm"
-    );
+    const coreURL = await makeBlobURL(baseURL + "/ffmpeg-core.js", "text/javascript");
+    const wasmURL = await makeBlobURL(baseURL + "/ffmpeg-core.wasm", "application/wasm");
 
     await ffmpeg.load({
       coreURL: coreURL,
       wasmURL: wasmURL
     });
-
     ffmpegInstance = ffmpeg;
-    status.textContent = "Video engine loaded successfully. Ready for the next step.";
+    status.textContent = "Video engine loaded successfully!";
   } catch (error) {
-    status.textContent = "Engine loading error: " +
-      (error.message || String(error));
+    status.textContent = "Engine loading error: " + (error.message || String(error));
   } finally {
     button.disabled = false;
   }
 }
-  async function createTestVideo() {
-  const button = document.getElementById("testVideoButton");
+
+async function makeVideo() {
+  const button = document.getElementById("makeVideoButton");
   const status = document.getElementById("videoStatus");
   const result = document.getElementById("videoResult");
 
   if (!ffmpegInstance) {
-    status.textContent = "First load the video engine.";
+    status.textContent = "First click Load video engine.";
+    return;
+  }
+
+  if (!oceanClips.length) {
+    status.textContent = "First click Find ocean videos.";
+    return;
+  }
+
+  const selectedIndex = Number.isInteger(oceanClips.selectedIndex)
+    ? oceanClips.selectedIndex
+    : 0;
+
+  const clip = oceanClips[selectedIndex];
+
+  if (!clip || !clip.url) {
+    status.textContent = "No video file is selected.";
     return;
   }
 
   button.disabled = true;
   result.style.display = "none";
-  status.textContent = "Creating a 5-second test video. Please wait...";
+  status.textContent = "Downloading video file...";
 
   try {
-    const width = 320;
-    const height = 180;
+    const response = await fetch(clip.url);
 
-    const header = new TextEncoder().encode(
-      "P6\n" + width + " " + height + "\n255\n"
-    );
-
-    const pixels = new Uint8Array(width * height * 3);
-
-    for (let i = 0; i < pixels.length; i += 3) {
-      pixels[i] = 8;
-      pixels[i + 1] = 35;
-      pixels[i + 2] = 75;
+    if (!response.ok) {
+      throw new Error("Video download failed. HTTP " + response.status);
     }
 
-    const ppm = new Uint8Array(header.length + pixels.length);
-    ppm.set(header, 0);
-    ppm.set(pixels, header.length);
+    const contentLength = Number(response.headers.get("content-length") || 0);
 
-    await ffmpegInstance.writeFile("test.ppm", ppm);
+    if (contentLength > 80 * 1024 * 1024) {
+      throw new Error("This video is larger than 80 MB. Choose another video.");
+    }
+
+    const videoBlob = await response.blob();
+
+    if (videoBlob.size > 80 * 1024 * 1024) {
+      throw new Error("This video is larger than 80 MB. Choose another video.");
+    }
+
+    if (videoBlob.size === 0) {
+      throw new Error("Downloaded video is empty.");
+    }
+
+    status.textContent = "Video downloaded. Preparing MP4 conversion...";
+
+    const inputBytes = new Uint8Array(await videoBlob.arrayBuffer());
+    const fileName = (clip.url.split("/").pop().split("?")[0] || "source-video.webm");
+    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
+    const extension = safeName.includes(".") ? safeName.split(".").pop() : "webm";
+    const inputName = "source." + extension;
+
+    await ffmpegInstance.writeFile(inputName, inputBytes);
+
+    ffmpegInstance.on("progress", function(event) {
+      if (event && typeof event.progress === "number") {
+        const percent = Math.max(0, Math.min(100, Math.round(event.progress * 100)));
+        status.textContent = "Converting video to MP4: " + percent + "%";
+      }
+    });
 
     const exitCode = await ffmpegInstance.exec([
-      "-loop", "1",
-      "-framerate", "25",
-      "-i", "test.ppm",
-      "-t", "5",
+      "-i", inputName,
+      "-t", "30",
+      "-vf", "scale=640:-2",
       "-c:v", "mpeg4",
       "-q:v", "5",
       "-pix_fmt", "yuv420p",
+      "-an",
       "-movflags", "+faststart",
-      "test.mp4"
+      "ocean-video.mp4"
     ]);
 
     if (exitCode !== 0) {
-      throw new Error("FFmpeg returned error code " + exitCode);
+      throw new Error("FFmpeg could not convert this video. Try another video.");
     }
 
-    const output = await ffmpegInstance.readFile("test.mp4");
+    const output = await ffmpegInstance.readFile("ocean-video.mp4");
 
     if (!output || output.length === 0) {
       throw new Error("The MP4 file is empty.");
@@ -434,21 +467,22 @@ async function loadVideoEngine() {
 
     const blob = new Blob([output], {type:"video/mp4"});
 
-    if (testVideoURL) {
-      URL.revokeObjectURL(testVideoURL);
+    if (videoURL) {
+      URL.revokeObjectURL(videoURL);
     }
 
-    testVideoURL = URL.createObjectURL(blob);
+    videoURL = URL.createObjectURL(blob);
 
-    document.getElementById("testPreview").src = testVideoURL;
-    document.getElementById("videoDownload").href = testVideoURL;
-
+    document.getElementById("testPreview").src = videoURL;
+    document.getElementById("videoDownload").href = videoURL;
     result.style.display = "block";
-    status.textContent = "MP4 created. File size: " +
-      (output.length / 1024).toFixed(1) + " KB";
+
+    status.textContent = "MP4 created successfully. File size: " +
+      (output.length / 1024 / 1024).toFixed(2) + " MB.";
   } catch (error) {
     status.textContent = "Video creation error: " +
-      (error.message || String(error));
+      (error.message || String(error)) +
+      "\nIf the download was blocked, the video host may not allow browser downloads.";
   } finally {
     button.disabled = false;
   }
@@ -456,6 +490,5 @@ async function loadVideoEngine() {
 </script>
 
 <script src="./ffmpeg.js"></script>
-
 </body>
 </html>
