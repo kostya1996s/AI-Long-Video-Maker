@@ -29,6 +29,8 @@ a{color:#b8a8ff;overflow-wrap:anywhere}
 .clip p{font-size:13px;color:#aab7d8;overflow-wrap:anywhere}
 .clip a{display:inline-block;margin:8px 12px 0 0}
 video{width:100%;border-radius:10px;margin-top:12px;background:#000}
+details{margin-top:15px;background:#0d1427;padding:12px;border-radius:10px}
+details li{margin:10px 0;color:#aab7d8;font-size:13px}
 </style>
 </head>
 <body>
@@ -50,12 +52,20 @@ video{width:100%;border-radius:10px;margin-top:12px;background:#000}
 
 <button id="generate" onclick="generateScript()">Generate script</button>
 <div id="status"></div>
-<p class="small">The script is generated in English.</p>
+<p class="small">The script and visual scene plan are generated in English.</p>
 </section>
 
 <section id="result" class="panel">
 <h2>Your documentary script</h2>
 <textarea id="script" readonly></textarea>
+
+<div id="visualPlanStatus" class="small"></div>
+
+<details>
+<summary>View visual scene plan</summary>
+<ol id="visualPlan"></ol>
+</details>
+
 <div class="actions">
 <button onclick="copyScript()">Copy script</button>
 <button onclick="downloadScript()">Download TXT</button>
@@ -94,10 +104,11 @@ video{width:100%;border-radius:10px;margin-top:12px;background:#000}
 <input id="audioFile" type="file" accept=".wav,audio/wav,audio/x-wav">
 <div id="audioFileStatus">No audio file selected.</div>
 
-<p class="small">The video uses available ocean clips to create different 10-second scenes. If the voice-over is longer than the scene sequence, the sequence repeats.</p>
+<p class="small">The app matches the planned scenes with available footage. Each selected scene is approximately 10 seconds long.</p>
 
 <button id="makeVideoButton" onclick="makeVideo()">Create video with voice-over</button>
 <div id="videoStatus"></div>
+
 <div id="videoResult">
 <p>Your documentary MP4 is ready!</p>
 <video id="testPreview" controls></video>
@@ -111,6 +122,7 @@ video{width:100%;border-radius:10px;margin-top:12px;background:#000}
 const BACKEND_URL = "https://script.google.com/macros/s/AKfycbxYXbdntYbXICPnVg-rsRBAW4H-eAuq6YTGHdleyRAzk9Oxk13DgLHbyGlQ-bhrl_q8/exec";
 
 let oceanClips = [];
+let visualScenes = [];
 let ffmpegInstance = null;
 let videoURL = null;
 let ffmpegCoreBlobURL = null;
@@ -137,6 +149,11 @@ function jsonp(url, callbackName, onSuccess, onError) {
   document.body.appendChild(script);
 }
 
+
+// ==================================
+// GENERATE SCRIPT AND VISUAL PLAN
+// ==================================
+
 function generateScript() {
   const topic = document.getElementById("topic").value.trim();
   const duration = document.getElementById("duration").value;
@@ -149,8 +166,10 @@ function generateScript() {
   }
 
   button.disabled = true;
-  status.textContent = "Generating your script. Please wait...";
+  status.textContent = "Generating script and visual scene plan. Please wait...";
   document.getElementById("result").style.display = "none";
+
+  visualScenes = [];
 
   jsonp(
     BACKEND_URL + "?topic=" + encodeURIComponent(topic) +
@@ -165,11 +184,40 @@ function generateScript() {
         return;
       }
 
+      if (!Array.isArray(data.scenes) || data.scenes.length === 0) {
+        status.textContent = "Script received, but no visual scene plan was returned. Please try again.";
+        return;
+      }
+
       document.getElementById("script").value = data.script || "";
+      visualScenes = data.scenes;
+
       document.getElementById("voiceStatus").textContent = "";
       document.getElementById("audioResult").style.display = "none";
+
+      document.getElementById("visualPlanStatus").textContent =
+        "Visual plan ready: " + visualScenes.length + " scenes.";
+
+      const plan = document.getElementById("visualPlan");
+      plan.replaceChildren();
+
+      visualScenes.forEach(function(scene) {
+        const item = document.createElement("li");
+        const description = document.createElement("strong");
+        description.textContent = scene.description || "Visual scene";
+
+        const keywords = document.createElement("div");
+        keywords.textContent = "Keywords: " +
+          ((scene.keywords || []).join(", ") || "None");
+
+        item.appendChild(description);
+        item.appendChild(keywords);
+        plan.appendChild(item);
+      });
+
       document.getElementById("result").style.display = "block";
-      status.textContent = "Script generated successfully!";
+      status.textContent =
+        "Script and visual plan generated successfully!";
     },
     function() {
       button.disabled = false;
@@ -177,6 +225,11 @@ function generateScript() {
     }
   );
 }
+
+
+// ==================================
+// GENERATE VOICEOVER
+// ==================================
 
 function generateVoiceover() {
   const text = document.getElementById("script").value.trim();
@@ -219,6 +272,11 @@ function generateVoiceover() {
     }
   );
 }
+
+
+// ==================================
+// LOAD OCEAN VIDEO LIBRARY
+// ==================================
 
 function loadOceanClips() {
   const button = document.getElementById("clipsButton");
@@ -293,6 +351,110 @@ function loadOceanClips() {
   );
 }
 
+
+// ==================================
+// MATCH SCENES WITH VIDEO TITLES
+// ==================================
+
+function getSearchWords(text) {
+  const stopWords = new Set([
+    "the","and","for","with","from","into","that","this",
+    "are","was","were","their","there","about","what",
+    "when","where","which","while","over","under","some",
+    "more","than","then","they","them","have","has","its",
+    "his","her","our","you","your","will","can","could",
+    "would","should","scene","video","footage","image"
+  ]);
+
+  return String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(/\s+/)
+    .filter(function(word) {
+      return word.length > 2 && !stopWords.has(word);
+    });
+}
+
+function calculateSceneScore(scene, clip) {
+  const sceneText = [
+    scene.description || "",
+    (scene.keywords || []).join(" ")
+  ].join(" ");
+
+  const sceneWords = new Set(getSearchWords(sceneText));
+  const clipWords = new Set(getSearchWords(clip.title || ""));
+
+  let score = 0;
+
+  sceneWords.forEach(function(word) {
+    if (clipWords.has(word)) {
+      score += 1;
+    }
+  });
+
+  const description = String(scene.description || "").toLowerCase();
+  const title = String(clip.title || "").toLowerCase();
+
+  (scene.keywords || []).forEach(function(keyword) {
+    const phrase = String(keyword).toLowerCase().trim();
+
+    if (phrase.length > 3 && title.includes(phrase)) {
+      score += 3;
+    }
+  });
+
+  if (description && title && title.includes(description)) {
+    score += 2;
+  }
+
+  return score;
+}
+
+function buildSceneTasks(scenes, clips) {
+  const useCounts = clips.map(function() {
+    return 0;
+  });
+
+  const tasks = [];
+
+  scenes.forEach(function(scene) {
+    let bestIndex = -1;
+    let bestScore = -1;
+    let lowestUseCount = Infinity;
+
+    for (let i = 0; i < clips.length; i++) {
+      const score = calculateSceneScore(scene, clips[i]);
+      const uses = useCounts[i];
+
+      if (
+        uses < lowestUseCount ||
+        (uses === lowestUseCount && score > bestScore)
+      ) {
+        lowestUseCount = uses;
+        bestScore = score;
+        bestIndex = i;
+      }
+    }
+
+    if (bestIndex !== -1) {
+      useCounts[bestIndex]++;
+
+      tasks.push({
+        scene: scene,
+        clipIndex: bestIndex,
+        score: bestScore
+      });
+    }
+  });
+
+  return tasks;
+}
+
+
+// ==================================
+// COPY AND DOWNLOAD SCRIPT
+// ==================================
+
 function copyScript() {
   const text = document.getElementById("script").value;
 
@@ -320,6 +482,11 @@ function downloadScript() {
   }, 1000);
 }
 
+
+// ==================================
+// AUDIO FILE SELECTION
+// ==================================
+
 document.getElementById("audioFile").addEventListener("change", function() {
   const file = this.files[0];
   const status = document.getElementById("audioFileStatus");
@@ -338,6 +505,11 @@ document.getElementById("audioFile").addEventListener("change", function() {
   status.textContent = "Selected: " + file.name +
     " (" + (file.size / 1024 / 1024).toFixed(1) + " MB)";
 });
+
+
+// ==================================
+// LOAD FFMPEG
+// ==================================
 
 async function loadVideoEngine() {
   const button = document.getElementById("loadEngineButton");
@@ -403,6 +575,11 @@ async function loadVideoEngine() {
   }
 }
 
+
+// ==================================
+// CREATE VIDEO USING MATCHED SCENES
+// ==================================
+
 async function makeVideo() {
   const button = document.getElementById("makeVideoButton");
   const status = document.getElementById("videoStatus");
@@ -416,6 +593,12 @@ async function makeVideo() {
 
   if (!Array.isArray(oceanClips) || oceanClips.length < 3) {
     status.textContent = "First click Find ocean videos.";
+    return;
+  }
+
+  if (!Array.isArray(visualScenes) || visualScenes.length === 0) {
+    status.textContent =
+      "Please generate a NEW script with a visual scene plan first.";
     return;
   }
 
@@ -433,18 +616,39 @@ async function makeVideo() {
   result.style.display = "none";
 
   try {
-    const clips = oceanClips.slice(0, 60);
-    const sceneFiles = [];
+    const tasks = buildSceneTasks(visualScenes, oceanClips);
 
-    for (let i = 0; i < clips.length; i++) {
-      const inputName = "input-scene-" + i + ".bin";
-      const outputName = "scene-" + i + ".mp4";
+    if (tasks.length < 3) {
+      throw new Error("Could not match enough scenes with videos.");
+    }
+
+    status.textContent =
+      "Visual plan matched: " + tasks.length + " scenes.";
+
+    const uniqueIndexes = [];
+
+    tasks.forEach(function(task) {
+      if (uniqueIndexes.indexOf(task.clipIndex) === -1) {
+        uniqueIndexes.push(task.clipIndex);
+      }
+    });
+
+    const processedFiles = {};
+
+    for (let i = 0; i < uniqueIndexes.length; i++) {
+      const clipIndex = uniqueIndexes[i];
+      const clip = oceanClips[clipIndex];
+
+      const inputName = "input-scene-" + clipIndex + ".bin";
+      const outputName = "scene-clip-" + clipIndex + ".mp4";
 
       status.textContent =
-        "Preparing unique scene " + (i + 1) + " of " + clips.length + "...";
+        "Preparing matching video " + (i + 1) +
+        " of " + uniqueIndexes.length + "...\n" +
+        "Video: " + (clip.title || "Untitled");
 
       try {
-        const response = await fetch(clips[i].url);
+        const response = await fetch(clip.url);
 
         if (!response.ok) {
           throw new Error("Download failed");
@@ -479,11 +683,11 @@ async function makeVideo() {
           throw new Error("Video conversion failed");
         }
 
-        sceneFiles.push(outputName);
+        processedFiles[clipIndex] = outputName;
 
       } catch (sceneError) {
         status.textContent =
-          "Skipping scene " + (i + 1) + ": " + sceneError.message;
+          "Skipping video " + (i + 1) + ": " + sceneError.message;
       }
 
       try {
@@ -491,14 +695,25 @@ async function makeVideo() {
       } catch (e) {}
     }
 
-    if (sceneFiles.length < 3) {
-      throw new Error("Not enough videos could be processed.");
+    const orderedFiles = [];
+
+    tasks.forEach(function(task) {
+      const filename = processedFiles[task.clipIndex];
+
+      if (filename) {
+        orderedFiles.push(filename);
+      }
+    });
+
+    if (orderedFiles.length < 3) {
+      throw new Error("Not enough matching videos could be processed.");
     }
 
     status.textContent =
-      "Joining " + sceneFiles.length + " different scenes...";
+      "Joining " + orderedFiles.length +
+      " scenes in narration order...";
 
-    const concatText = sceneFiles
+    const concatText = orderedFiles
       .map(function(name) {
         return "file '" + name + "'";
       })
@@ -529,7 +744,7 @@ async function makeVideo() {
     );
 
     status.textContent =
-      "Creating documentary with all unique scenes. Please wait...";
+      "Combining the matched scenes with your Charon voice-over...";
 
     const finalExit = await ffmpegInstance.exec([
       "-stream_loop", "-1",
@@ -577,8 +792,9 @@ async function makeVideo() {
     result.style.display = "block";
 
     status.textContent =
-      "Success! Used " + sceneFiles.length +
-      " different scenes. MP4 size: " +
+      "Success! Used " + orderedFiles.length +
+      " matched scenes from " + visualScenes.length +
+      " planned scenes. MP4 size: " +
       (output.length / 1024 / 1024).toFixed(1) + " MB.";
 
   } catch (error) {
