@@ -16,7 +16,7 @@ label{display:block;margin:18px 0 8px;font-weight:bold}
 input,select,button,textarea{width:100%;padding:14px;border-radius:10px;border:1px solid #394765;background:#0d1427;color:white;font-size:16px}
 button{margin-top:18px;background:#7658ed;border:0;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.5}
-#status,#voiceStatus,#engineStatus,#videoStatus,#clipsStatus{margin-top:16px;color:#aab7d8;white-space:pre-wrap;overflow-wrap:anywhere}
+#status,#voiceStatus,#engineStatus,#videoStatus,#clipsStatus,#audioFileStatus{margin-top:16px;color:#aab7d8;white-space:pre-wrap;overflow-wrap:anywhere}
 #result{display:none;margin-top:20px}
 #script{min-height:300px;line-height:1.5}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -67,6 +67,7 @@ video{width:100%;border-radius:10px;margin-top:12px;background:#000}
 <div id="audioResult">
 <p>Voice-over generated successfully!</p>
 <a id="audioLink" href="#" target="_blank" rel="noopener">Open or download audio file</a>
+<p class="small">Download the WAV file to your computer, then select it in the video section below.</p>
 </div>
 </section>
 
@@ -86,13 +87,19 @@ video{width:100%;border-radius:10px;margin-top:12px;background:#000}
 
 <hr style="border-color:#293552;margin-top:25px">
 
-<h2>Automatic video creation</h2>
-<p class="small">Download the first found ocean video and convert it into an MP4 file.</p>
-<button id="makeVideoButton" onclick="makeVideo()">Download and create MP4</button>
-<div id="videoStatus"></div>
+<h2>Make a 10-minute documentary</h2>
+<p class="small">Choose the WAV voice-over file downloaded to your computer.</p>
 
+<label for="audioFile">Voice-over WAV file</label>
+<input id="audioFile" type="file" accept=".wav,audio/wav,audio/x-wav">
+<div id="audioFileStatus">No audio file selected.</div>
+
+<p class="small">The video will use the first three underwater clips and repeat them until the voice-over ends.</p>
+
+<button id="makeVideoButton" onclick="makeVideo()">Create video with voice-over</button>
+<div id="videoStatus"></div>
 <div id="videoResult">
-<p>Your MP4 video is ready!</p>
+<p>Your documentary MP4 is ready!</p>
 <video id="testPreview" controls></video>
 <p><a id="videoDownload" href="#" download="ocean-documentary.mp4">Download finished MP4</a></p>
 </div>
@@ -106,10 +113,12 @@ const BACKEND_URL = "https://script.google.com/macros/s/AKfycbxYXbdntYbXICPnVg-r
 let oceanClips = [];
 let ffmpegInstance = null;
 let videoURL = null;
-  function jsonp(url, callbackName, onSuccess, onError) {
+
+function jsonp(url, callbackName, onSuccess, onError) {
   window[callbackName] = function(data) {
     delete window[callbackName];
-    document.getElementById(callbackName)?.remove();
+    const oldScript = document.getElementById(callbackName);
+    if (oldScript) oldScript.remove();
     onSuccess(data);
   };
 
@@ -223,7 +232,6 @@ function loadOceanClips() {
     "oceanClipsCallback",
     function(data) {
       button.disabled = false;
-
       if (!data || !data.ok) {
         status.textContent = "Search error: " + ((data && data.error) || "Unknown error");
         return;
@@ -241,6 +249,7 @@ function loadOceanClips() {
       oceanClips.forEach(function(clip, index) {
         const card = document.createElement("div");
         card.className = "clip";
+
         const title = document.createElement("h3");
         title.textContent = clip.title || "Untitled video";
 
@@ -249,6 +258,9 @@ function loadOceanClips() {
 
         const artist = document.createElement("p");
         artist.textContent = "Author: " + (clip.artist || "Not specified");
+
+        const size = document.createElement("p");
+        size.textContent = "File size: " + (clip.sizeMB || "Unknown") + " MB";
 
         const videoLink = document.createElement("a");
         videoLink.textContent = "Open video file";
@@ -262,27 +274,12 @@ function loadOceanClips() {
         sourceLink.target = "_blank";
         sourceLink.rel = "noopener noreferrer";
 
-        const choose = document.createElement("button");
-        choose.textContent = index === 0 ? "Selected for MP4 creation" : "Use this video";
-        choose.onclick = function() {
-          oceanClips.selectedIndex = index;
-          document.querySelectorAll(".clip button").forEach(function(b) {
-            b.textContent = "Use this video";
-          });
-          choose.textContent = "Selected for MP4 creation";
-          status.textContent = "Selected video: " + (clip.title || "Video");
-        };
-
-        if (index === 0) {
-          oceanClips.selectedIndex = 0;
-        }
-
         card.appendChild(title);
         card.appendChild(license);
         card.appendChild(artist);
+        card.appendChild(size);
         card.appendChild(videoLink);
         card.appendChild(sourceLink);
-        card.appendChild(choose);
         list.appendChild(card);
       });
     },
@@ -317,6 +314,25 @@ function downloadScript() {
   }, 1000);
 }
 
+document.getElementById("audioFile").addEventListener("change", function() {
+  const file = this.files[0];
+  const status = document.getElementById("audioFileStatus");
+
+  if (!file) {
+    status.textContent = "No audio file selected.";
+    return;
+  }
+
+  if (!file.name.toLowerCase().endsWith(".wav")) {
+    status.textContent = "Please select a WAV audio file.";
+    this.value = "";
+    return;
+  }
+
+  status.textContent = "Selected: " + file.name +
+    " (" + (file.size / 1024 / 1024).toFixed(1) + " MB)";
+});
+
 async function loadVideoEngine() {
   const button = document.getElementById("loadEngineButton");
   const status = document.getElementById("engineStatus");
@@ -348,7 +364,6 @@ async function loadVideoEngine() {
 
     async function makeBlobURL(url, type) {
       const response = await fetch(url);
-
       if (!response.ok) {
         throw new Error("Could not download FFmpeg engine.");
       }
@@ -364,6 +379,7 @@ async function loadVideoEngine() {
       coreURL: coreURL,
       wasmURL: wasmURL
     });
+
     ffmpegInstance = ffmpeg;
     status.textContent = "Video engine loaded successfully!";
   } catch (error) {
@@ -377,129 +393,25 @@ async function makeVideo() {
   const button = document.getElementById("makeVideoButton");
   const status = document.getElementById("videoStatus");
   const result = document.getElementById("videoResult");
+  const audioFile = document.getElementById("audioFile").files[0];
 
   if (!ffmpegInstance) {
     status.textContent = "First click Load video engine.";
     return;
   }
 
-  if (!oceanClips.length) {
-    status.textContent = "First click Find ocean videos.";
-    return;
-  }
-
-  const selectedIndex = Number.isInteger(oceanClips.selectedIndex)
-    ? oceanClips.selectedIndex
-    : 0;
-
-  const clip = oceanClips[selectedIndex];
-
-  if (!clip || !clip.url) {
-    status.textContent = "No video file is selected.";
-    return;
-  }
-
-  button.disabled = true;
-  result.style.display = "none";
-  status.textContent = "Downloading video file...";
-
-  try {
-    const response = await fetch(clip.url);
-
-    if (!response.ok) {
-      throw new Error("Video download failed. HTTP " + response.status);
-    }
-
-    const contentLength = Number(response.headers.get("content-length") || 0);
-
-    if (contentLength > 80 * 1024 * 1024) {
-      throw new Error("This video is larger than 80 MB. Choose another video.");
-    }
-
-    const videoBlob = await response.blob();
-
-    if (videoBlob.size > 80 * 1024 * 1024) {
-      throw new Error("This video is larger than 80 MB. Choose another video.");
-    }
-
-    if (videoBlob.size === 0) {
-      throw new Error("Downloaded video is empty.");
-    }
-
-    status.textContent = "Video downloaded. Preparing MP4 conversion...";
-
-    const inputBytes = new Uint8Array(await videoBlob.arrayBuffer());
-    const fileName = (clip.url.split("/").pop().split("?")[0] || "source-video.webm");
-    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
-    const extension = safeName.includes(".") ? safeName.split(".").pop() : "webm";
-    const inputName = "source." + extension;
-
-    await ffmpegInstance.writeFile(inputName, inputBytes);
-
-    ffmpegInstance.on("progress", function(event) {
-      if (event && typeof event.progress === "number") {
-        const percent = Math.max(0, Math.min(100, Math.round(event.progress * 100)));
-        status.textContent = "Converting video to MP4: " + percent + "%";
-      }
-    });
-
-    const exitCode = await ffmpegInstance.exec([
-      "-i", inputName,
-      "-t", "30",
-      "-vf", "scale=640:-2",
-      "-c:v", "mpeg4",
-      "-q:v", "5",
-      "-pix_fmt", "yuv420p",
-      "-an",
-      "-movflags", "+faststart",
-      "ocean-video.mp4"
-    ]);
-
-    if (exitCode !== 0) {
-      throw new Error("FFmpeg could not convert this video. Try another video.");
-    }
-
-    const output = await ffmpegInstance.readFile("ocean-video.mp4");
-
-    if (!output || output.length === 0) {
-      throw new Error("The MP4 file is empty.");
-    }
-
-    const blob = new Blob([output], {type:"video/mp4"});
-
-    if (videoURL) {
-      URL.revokeObjectURL(videoURL);
-    }
-
-    videoURL = URL.createObjectURL(blob);
-
-    document.getElementById("testPreview").src = videoURL;
-    document.getElementById("videoDownload").href = videoURL;
-    result.style.display = "block";
-
-    status.textContent = "MP4 created successfully. File size: " +
-      (output.length / 1024 / 1024).toFixed(2) + " MB.";
-  } catch (error) {
-    status.textContent = "Video creation error: " +
-      (error.message || String(error)) +
-      "\nIf the download was blocked, the video host may not allow browser downloads.";
-  } finally {
-    button.disabled = false;
-  }
-}
-// New multi-clip video creator
-async function makeVideo() {
-  const button = document.getElementById("makeVideoButton");
-  const status = document.getElementById("videoStatus");
-  const result = document.getElementById("videoResult");
-
-  if (!ffmpegInstance) {
-    status.textContent = "First click Load video engine.";
-    return;
-  }
-
-  if (!oceanClips || oceanClips.length < 3) {
+  if (!Array.isArray(oceanClips) || oceanClips.length < 3) {
     status.textContent = "First click Find ocean videos. At least 3 videos are needed.";
+    return;
+  }
+
+  if (!audioFile) {
+    status.textContent = "Please select your WAV voice-over file first.";
+    return;
+  }
+
+  if (audioFile.size > 100 * 1024 * 1024) {
+    status.textContent = "The WAV file is larger than 100 MB. This browser version cannot process it safely.";
     return;
   }
 
@@ -508,7 +420,6 @@ async function makeVideo() {
 
   try {
     const clips = oceanClips.slice(0, 3);
-    const inputs = [];
     const filters = [];
 
     for (let i = 0; i < clips.length; i++) {
@@ -527,12 +438,11 @@ async function makeVideo() {
       }
 
       const fileName = "ocean-clip-" + i + ".webm";
+
       await ffmpegInstance.writeFile(
         fileName,
         new Uint8Array(await blob.arrayBuffer())
       );
-
-      inputs.push(fileName);
 
       filters.push(
         "[" + i + ":v]" +
@@ -543,38 +453,67 @@ async function makeVideo() {
       );
     }
 
-    const concatInputs = clips.map(function(_, i) {
-      return "[v" + i + "]";
-    }).join("");
+    status.textContent = "Preparing the underwater video sequence...";
 
-    filters.push(
-      concatInputs + "concat=n=3:v=1:a=0[outv]"
-    );
+    const filterInputs = "[v0][v1][v2]";
+    filters.push(filterInputs + "concat=n=3:v=1:a=0[outv]");
 
-    status.textContent = "Combining 3 underwater videos...";
-
-    const args = [];
-
-    inputs.forEach(function(file) {
-      args.push("-i", file);
-    });
-
-    args.push(
+    const baseArgs = [
+      "-i", "ocean-clip-0.webm",
+      "-i", "ocean-clip-1.webm",
+      "-i", "ocean-clip-2.webm",
       "-filter_complex", filters.join(";"),
       "-map", "[outv]",
-      "-c:v", "mpeg4",
-      "-q:v", "5",
-      "-pix_fmt", "yuv420p",
       "-an",
+      "-c:v", "mpeg4",
+      "-q:v", "7",
+      "-pix_fmt", "yuv420p",
+      "-r", "24",
+      "ocean-base.mp4"
+    ];
+
+    const baseExit = await ffmpegInstance.exec(baseArgs);
+
+    if (baseExit !== 0) {
+      throw new Error("Could not prepare the underwater clips.");
+    }
+
+    status.textContent = "Loading your WAV voice-over...";
+
+    const audioBytes = new Uint8Array(await audioFile.arrayBuffer());
+    await ffmpegInstance.writeFile("voiceover.wav", audioBytes);
+
+    status.textContent = "Creating the full video. This can take a long time...";
+
+    ffmpegInstance.on("progress", function(event) {
+      if (event && typeof event.progress === "number") {
+        const percent = Math.max(0, Math.min(100, Math.round(event.progress * 100)));
+        status.textContent = "Rendering documentary: " + percent + "%";
+      }
+    });
+
+    const finalExit = await ffmpegInstance.exec([
+      "-stream_loop", "-1",
+      "-i", "ocean-base.mp4",
+      "-i", "voiceover.wav",
+      "-map", "0:v:0",
+      "-map", "1:a:0",
+      "-c:v", "mpeg4",
+      "-q:v", "7",
+      "-pix_fmt", "yuv420p",
+      "-r", "24",
+      "-c:a", "aac",
+      "-b:a", "128k",
+      "-shortest",
       "-movflags", "+faststart",
       "ocean-documentary.mp4"
-    );
+    ]);
 
-    const exitCode = await ffmpegInstance.exec(args);
-
-    if (exitCode !== 0) {
-      throw new Error("FFmpeg could not combine the videos.");
+    if (finalExit !== 0) {
+      throw new Error("FFmpeg could not create the final video.");
     }
+
+    status.textContent = "Preparing the finished MP4...";
 
     const output = await ffmpegInstance.readFile("ocean-documentary.mp4");
 
@@ -586,7 +525,7 @@ async function makeVideo() {
       URL.revokeObjectURL(videoURL);
     }
 
-    const videoBlob = new Blob([output], {type: "video/mp4"});
+    const videoBlob = new Blob([output], {type:"video/mp4"});
     videoURL = URL.createObjectURL(videoBlob);
 
     document.getElementById("testPreview").src = videoURL;
@@ -594,12 +533,13 @@ async function makeVideo() {
     result.style.display = "block";
 
     status.textContent =
-      "Success! Three underwater clips combined. Duration: about 36 seconds. File size: " +
-      (output.length / 1024 / 1024).toFixed(2) + " MB.";
+      "Success! Video and voice-over combined. File size: " +
+      (output.length / 1024 / 1024).toFixed(1) + " MB.";
 
   } catch (error) {
     status.textContent = "Video creation error: " +
-      (error.message || String(error));
+      (error.message || String(error)) +
+      "\nTry refreshing the page and loading the engine again if the browser runs out of memory.";
   } finally {
     button.disabled = false;
   }
