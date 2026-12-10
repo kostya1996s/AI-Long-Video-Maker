@@ -401,6 +401,183 @@ async function makeVideo() {
   }
 
   if (!Array.isArray(oceanClips) || oceanClips.length < 3) {
+    status.textContent = "First click Find ocean videos.";
+    return;
+  }
+
+  if (!audioFile) {
+    status.textContent = "Please select your WAV voice-over file first.";
+    return;
+  }
+
+  if (audioFile.size > 100 * 1024 * 1024) {
+    status.textContent = "The WAV file is larger than 100 MB.";
+    return;
+  }
+
+  button.disabled = true;
+  result.style.display = "none";
+
+  try {
+    const clips = oceanClips.slice(0, 60);
+    const sceneFiles = [];
+
+    for (let i = 0; i < clips.length; i++) {
+      const inputName = "input-scene-" + i + ".video";
+      const outputName = "scene-" + i + ".mp4";
+
+      status.textContent =
+        "Preparing unique scene " + (i + 1) + " of " + clips.length + "...";
+
+      try {
+        const response = await fetch(clips[i].url);
+
+        if (!response.ok) {
+          throw new Error("Download failed");
+        }
+
+        const blob = await response.blob();
+
+        if (!blob.size || blob.size > 80 * 1024 * 1024) {
+          throw new Error("Invalid or oversized video");
+        }
+
+        await ffmpegInstance.writeFile(
+          inputName,
+          new Uint8Array(await blob.arrayBuffer())
+        );
+
+        const exitCode = await ffmpegInstance.exec([
+          "-stream_loop", "-1",
+          "-i", inputName,
+          "-t", "10",
+          "-vf",
+          "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1",
+          "-an",
+          "-c:v", "mpeg4",
+          "-q:v", "8",
+          "-pix_fmt", "yuv420p",
+          "-r", "24",
+          outputName
+        ]);
+
+        if (exitCode !== 0) {
+          throw new Error("Video conversion failed");
+        }
+
+        sceneFiles.push(outputName);
+
+      } catch (sceneError) {
+        status.textContent =
+          "Skipping scene " + (i + 1) + ": " + sceneError.message;
+      }
+
+      try {
+        await ffmpegInstance.deleteFile(inputName);
+      } catch (e) {}
+    }
+
+    if (sceneFiles.length < 3) {
+      throw new Error("Not enough videos could be processed.");
+    }
+
+    status.textContent =
+      "Joining " + sceneFiles.length + " different scenes...";
+
+    const concatText = sceneFiles
+      .map(name => "file '" + name + "'")
+      .join("\n");
+
+    await ffmpegInstance.writeFile(
+      "concat.txt",
+      new TextEncoder().encode(concatText)
+    );
+
+    const baseExit = await ffmpegInstance.exec([
+      "-f", "concat",
+      "-safe", "0",
+      "-i", "concat.txt",
+      "-c", "copy",
+      "ocean-base.mp4"
+    ]);
+
+    if (baseExit !== 0) {
+      throw new Error("Could not join the scenes.");
+    }
+
+    status.textContent = "Loading your WAV voice-over...";
+
+    await ffmpegInstance.writeFile(
+      "voiceover.wav",
+      new Uint8Array(await audioFile.arrayBuffer())
+    );
+
+    status.textContent =
+      "Creating documentary with all unique scenes. Please wait...";
+
+    const finalExit = await ffmpegInstance.exec([
+      "-stream_loop", "-1",
+      "-i", "ocean-base.mp4",
+      "-i", "voiceover.wav",
+      "-map", "0:v:0",
+      "-map", "1:a:0",
+      "-c:v", "mpeg4",
+      "-q:v", "8",
+      "-pix_fmt", "yuv420p",
+      "-r", "24",
+      "-c:a", "aac",
+      "-b:a", "128k",
+      "-shortest",
+      "-movflags", "+faststart",
+      "ocean-documentary.mp4"
+    ]);
+
+    if (finalExit !== 0) {
+      throw new Error("FFmpeg could not create the final video.");
+    }
+
+    status.textContent = "Preparing finished MP4...";
+
+    const output = await ffmpegInstance.readFile(
+      "ocean-documentary.mp4"
+    );
+
+    if (!output || output.length === 0) {
+      throw new Error("The finished MP4 is empty.");
+    }
+    if (videoURL) {
+      URL.revokeObjectURL(videoURL);
+    }
+
+    const videoBlob = new Blob(
+      [output],
+      {type: "video/mp4"}
+    );
+
+    videoURL = URL.createObjectURL(videoBlob);
+
+    document.getElementById("testPreview").src = videoURL;
+    document.getElementById("videoDownload").href = videoURL;
+
+    result.style.display = "block";
+
+    status.textContent =
+      "Success! Used " + sceneFiles.length +
+      " different scenes. MP4 size: " +
+      (output.length / 1024 / 1024).toFixed(1) + " MB.";
+
+  } catch (error) {
+    status.textContent =
+      "Video creation error: " +
+      (error.message || String(error)) +
+      "\nRefresh the page and load the video engine again if needed.";
+
+  } finally {
+    button.disabled = false;
+  }
+}
+
+  if (!Array.isArray(oceanClips) || oceanClips.length < 3) {
     status.textContent = "First click Find ocean videos. At least 3 videos are needed.";
     return;
   }
