@@ -82,9 +82,9 @@ details li{margin:10px 0;color:#aab7d8;font-size:13px}
 </section>
 
 <section class="panel">
-<h2>Ocean Footage Library</h2>
-<p class="small">Find real ocean documentary footage from Wikimedia Commons.</p>
-<button id="clipsButton" onclick="loadOceanClips()">Find ocean videos</button>
+<h2>Documentary Footage Library</h2>
+<p class="small">Find real documentary footage matching your topic and visual scenes.</p>
+<button id="clipsButton" onclick="loadOceanClips()">Find matching videos</button>
 <div id="clipsStatus"></div>
 <div id="clipsList"></div>
 </section>
@@ -282,29 +282,65 @@ function loadOceanClips() {
   const status = document.getElementById("clipsStatus");
   const list = document.getElementById("clipsList");
 
+  const topic = document.getElementById("topic").value.trim();
+
+  if (!topic) {
+    status.textContent = "Please enter a video topic first.";
+    return;
+  }
+
+  if (!Array.isArray(visualScenes) || visualScenes.length === 0) {
+    status.textContent = "Generate a script and visual scene plan first.";
+    return;
+  }
+
+  const allKeywords = [];
+
+  visualScenes.forEach(function(scene) {
+    (scene.keywords || []).forEach(function(keyword) {
+      if (keyword && allKeywords.indexOf(keyword) === -1) {
+        allKeywords.push(keyword);
+      }
+    });
+  });
+
   button.disabled = true;
-  status.textContent = "Searching for ocean videos...";
+  status.textContent = "Searching for footage about: " + topic;
   list.replaceChildren();
+  oceanClips = [];
+
+  const keywords = allKeywords.slice(0, 30).join(",");
 
   jsonp(
-    BACKEND_URL + "?action=clips&callback=oceanClipsCallback&time=" + Date.now(),
+    BACKEND_URL +
+    "?action=clips" +
+    "&topic=" + encodeURIComponent(topic) +
+    "&keywords=" + encodeURIComponent(keywords) +
+    "&callback=oceanClipsCallback" +
+    "&time=" + Date.now(),
+
     "oceanClipsCallback",
+
     function(data) {
       button.disabled = false;
 
       if (!data || !data.ok) {
-        status.textContent = "Search error: " + ((data && data.error) || "Unknown error");
+        status.textContent =
+          "Search error: " + ((data && data.error) || "Unknown error");
         return;
       }
 
       oceanClips = Array.isArray(data.clips) ? data.clips : [];
 
       if (oceanClips.length === 0) {
-        status.textContent = "No videos were found.";
+        status.textContent =
+          "No matching videos found. Try another topic.";
         return;
       }
 
-      status.textContent = "Found " + oceanClips.length + " video files.";
+      status.textContent =
+        "Found " + oceanClips.length +
+        " videos for: " + topic;
 
       oceanClips.forEach(function(clip) {
         const card = document.createElement("div");
@@ -314,13 +350,16 @@ function loadOceanClips() {
         title.textContent = clip.title || "Untitled video";
 
         const license = document.createElement("p");
-        license.textContent = "License: " + (clip.license || "Not specified");
+        license.textContent =
+          "License: " + (clip.license || "Not specified");
 
         const artist = document.createElement("p");
-        artist.textContent = "Author: " + (clip.artist || "Not specified");
+        artist.textContent =
+          "Author: " + (clip.artist || "Not specified");
 
         const size = document.createElement("p");
-        size.textContent = "File size: " + (clip.sizeMB || "Unknown") + " MB";
+        size.textContent =
+          "File size: " + (clip.sizeMB || "Unknown") + " MB";
 
         const videoLink = document.createElement("a");
         videoLink.textContent = "Open video file";
@@ -340,12 +379,15 @@ function loadOceanClips() {
         card.appendChild(size);
         card.appendChild(videoLink);
         card.appendChild(sourceLink);
+
         list.appendChild(card);
       });
     },
+
     function() {
       button.disabled = false;
-      status.textContent = "Could not connect to the video library.";
+      status.textContent =
+        "Could not connect to the video library.";
     }
   );
 }
