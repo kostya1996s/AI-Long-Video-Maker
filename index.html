@@ -987,11 +987,13 @@ async function makeVideo() {
           uniqueIndexes.length
         );
 
-        processedFiles[clipIndex] = filename;
-      } catch (sceneError) {
-        status.textContent =
-          "Skipping video " + (i + 1) + ": " + sceneError.message;
-      }
+     } catch (sceneError) {
+  console.error("VIDEO PROCESSING ERROR:", sceneError);
+
+  status.textContent =
+    "Skipping video " + (i + 1) + ": " +
+    (sceneError.stack || sceneError.message || String(sceneError));
+}
     }
 
     const orderedFiles = [];
