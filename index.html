@@ -1,3 +1,4 @@
+Всего 
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -43,12 +44,8 @@ details li{margin:10px 0;color:#aab7d8;font-size:13px}
 <section class="panel">
 <label for="topic">Video topic</label>
 <input id="topic" maxlength="500" placeholder="The Mysteries of the Deep Ocean">
-
 <label for="duration">Video duration</label>
-<select id="duration">
-<option value="10">10 minutes</option>
-</select>
-
+<select id="duration"><option value="10">10 minutes</option></select>
 <button id="generate" onclick="generateScript()">Generate script</button>
 <div id="status"></div>
 <p class="small">The script and visual scene plan are generated in English.</p>
@@ -58,20 +55,16 @@ details li{margin:10px 0;color:#aab7d8;font-size:13px}
 <h2>Your documentary script</h2>
 <textarea id="script" readonly></textarea>
 <div id="visualPlanStatus" class="small"></div>
-
 <details>
 <summary>View visual scene plan</summary>
 <ol id="visualPlan"></ol>
 </details>
-
 <div class="actions">
 <button onclick="copyScript()">Copy script</button>
 <button onclick="downloadScript()">Download TXT</button>
 </div>
-
 <button id="voiceButton" onclick="generateVoiceover()">Generate voice-over</button>
 <div id="voiceStatus"></div>
-
 <div id="audioResult">
 <p>Voice-over generated successfully!</p>
 <a id="audioLink" href="#" target="_blank" rel="noopener">Open or download audio file</a>
@@ -92,21 +85,15 @@ details li{margin:10px 0;color:#aab7d8;font-size:13px}
 <p class="small">Load FFmpeg to process videos directly in your browser.</p>
 <button id="loadEngineButton" onclick="loadVideoEngine()">Load video engine</button>
 <div id="engineStatus">Video engine is not loaded.</div>
-
 <hr style="border-color:#293552;margin-top:25px">
-
 <h2>Make a documentary with subtitles</h2>
 <p class="small">Choose the WAV voice-over file. English subtitles will be embedded as a selectable subtitle track in the MP4.</p>
-
 <label for="audioFile">Voice-over WAV file</label>
 <input id="audioFile" type="file" accept=".wav,audio/wav,audio/x-wav">
 <div id="audioFileStatus">No audio file selected.</div>
-
 <p class="small">The app matches planned scenes with available footage. Each selected scene is approximately 10 seconds long.</p>
-
 <button id="makeVideoButton" onclick="makeVideo()">Create video with voice-over and subtitles</button>
 <div id="videoStatus"></div>
-
 <div id="videoResult">
 <p>Your documentary MP4 is ready!</p>
 <video id="testPreview" controls></video>
@@ -133,17 +120,14 @@ const old=document.getElementById(callbackName);
 if(old)old.remove();
 onSuccess(data);
 };
-
 const script=document.createElement("script");
 script.id=callbackName;
 script.src=url;
-
 script.onerror=function(){
 delete window[callbackName];
 script.remove();
 onError();
 };
-
 document.body.appendChild(script);
 }
 
@@ -152,62 +136,38 @@ const topic=document.getElementById("topic").value.trim();
 const duration=document.getElementById("duration").value;
 const button=document.getElementById("generate");
 const status=document.getElementById("status");
-
-if(!topic){
-status.textContent="Please enter a video topic.";
-return;
-}
-
+if(!topic){status.textContent="Please enter a video topic.";return;}
 button.disabled=true;
 status.textContent="Generating script and visual scene plan. Please wait...";
 document.getElementById("result").style.display="none";
 visualScenes=[];
-
 jsonp(
 BACKEND_URL+"?topic="+encodeURIComponent(topic)+"&duration="+encodeURIComponent(duration)+"&callback=showResult",
 "showResult",
 function(data){
 button.disabled=false;
-
-if(!data||!data.ok){
-status.textContent="Error: "+((data&&data.error)||"Unknown error");
-return;
-}
-
-if(!Array.isArray(data.scenes)||!data.scenes.length){
-status.textContent="Script received, but no visual scene plan was returned.";
-return;
-}
-
+if(!data||!data.ok){status.textContent="Error: "+((data&&data.error)||"Unknown error");return;}
+if(!Array.isArray(data.scenes)||!data.scenes.length){status.textContent="Script received, but no visual scene plan was returned.";return;}
 document.getElementById("script").value=data.script||"";
 visualScenes=data.scenes;
-
 document.getElementById("voiceStatus").textContent="";
 document.getElementById("audioResult").style.display="none";
 document.getElementById("visualPlanStatus").textContent="Visual plan ready: "+visualScenes.length+" scenes.";
-
 const plan=document.getElementById("visualPlan");
 plan.replaceChildren();
-
 visualScenes.forEach(scene=>{
 const li=document.createElement("li");
 const strong=document.createElement("strong");
 const kw=document.createElement("div");
-
 strong.textContent=scene.description||"Visual scene";
 kw.textContent="Keywords: "+((scene.keywords||[]).join(", ")||"None");
-
 li.append(strong,kw);
 plan.appendChild(li);
 });
-
 document.getElementById("result").style.display="block";
 status.textContent="Script and visual plan generated successfully!";
 },
-function(){
-button.disabled=false;
-status.textContent="Could not connect to the server.";
-}
+function(){button.disabled=false;status.textContent="Could not connect to the server.";}
 );
 }
 
@@ -215,40 +175,22 @@ function generateVoiceover(){
 const text=document.getElementById("script").value.trim();
 const button=document.getElementById("voiceButton");
 const status=document.getElementById("voiceStatus");
-
-if(!text){
-status.textContent="Please generate a script first.";
-return;
-}
-
-if(text.length>15000){
-status.textContent="This script is too long for the current voice-over version.";
-return;
-}
-
+if(!text){status.textContent="Please generate a script first.";return;}
+if(text.length>15000){status.textContent="This script is too long for the current voice-over version.";return;}
 button.disabled=true;
 status.textContent="Generating voice-over with Charon. Please wait...";
 document.getElementById("audioResult").style.display="none";
-
 jsonp(
 BACKEND_URL+"?action=tts&text="+encodeURIComponent(text)+"&callback=showResult",
 "showResult",
 function(data){
 button.disabled=false;
-
-if(!data||!data.ok){
-status.textContent="Voice-over error: "+((data&&data.error)||"Unknown error");
-return;
-}
-
+if(!data||!data.ok){status.textContent="Voice-over error: "+((data&&data.error)||"Unknown error");return;}
 document.getElementById("audioLink").href=data.audioUrl;
 document.getElementById("audioResult").style.display="block";
 status.textContent="Voice-over is ready!";
 },
-function(){
-button.disabled=false;
-status.textContent="Could not connect to the voice-over server.";
-}
+function(){button.disabled=false;status.textContent="Could not connect to the voice-over server.";}
 );
 }
 
@@ -257,82 +199,51 @@ const button=document.getElementById("clipsButton");
 const status=document.getElementById("clipsStatus");
 const list=document.getElementById("clipsList");
 const topic=document.getElementById("topic").value.trim();
-
-if(!topic){
-status.textContent="Please enter a video topic first.";
-return;
-}
-
-if(!visualScenes.length){
-status.textContent="Generate a script and visual scene plan first.";
-return;
-}
-
+if(!topic){status.textContent="Please enter a video topic first.";return;}
+if(!visualScenes.length){status.textContent="Generate a script and visual scene plan first.";return;}
 const allKeywords=[];
-
 visualScenes.forEach(scene=>(scene.keywords||[]).forEach(k=>{
 if(k&&!allKeywords.includes(k))allKeywords.push(k);
 }));
-
 button.disabled=true;
 status.textContent="Searching for footage about: "+topic;
 list.replaceChildren();
 oceanClips=[];
-
 jsonp(
 BACKEND_URL+"?action=clips&topic="+encodeURIComponent(topic)+"&keywords="+encodeURIComponent(allKeywords.slice(0,30).join(","))+"&callback=oceanClipsCallback&time="+Date.now(),
 "oceanClipsCallback",
 function(data){
 button.disabled=false;
-
-if(!data||!data.ok){
-status.textContent="Search error: "+((data&&data.error)||"Unknown error");
-return;
-}
-
+if(!data||!data.ok){status.textContent="Search error: "+((data&&data.error)||"Unknown error");return;}
 oceanClips=Array.isArray(data.clips)?data.clips:[];
-
-if(!oceanClips.length){
-status.textContent="No matching videos found. Try another topic.";
-return;
-}
-
+if(!oceanClips.length){status.textContent="No matching videos found. Try another topic.";return;}
 status.textContent="Found "+oceanClips.length+" videos for: "+topic;
-
 oceanClips.forEach(clip=>{
 const card=document.createElement("div");
 card.className="clip";
-
 const title=document.createElement("h3");
 const license=document.createElement("p");
 const artist=document.createElement("p");
 const size=document.createElement("p");
 const v=document.createElement("a");
 const s=document.createElement("a");
-
 title.textContent=clip.title||"Untitled video";
 license.textContent="License: "+(clip.license||"Not specified");
 artist.textContent="Author: "+(clip.artist||"Not specified");
 size.textContent="File size: "+(clip.sizeMB||"Unknown")+" MB";
-
 v.textContent="Open video file";
 v.href=clip.url||"#";
 v.target="_blank";
 v.rel="noopener noreferrer";
-
 s.textContent="View source and license";
 s.href=clip.source||"#";
 s.target="_blank";
 s.rel="noopener noreferrer";
-
 card.append(title,license,artist,size,v,s);
 list.appendChild(card);
 });
 },
-function(){
-button.disabled=false;
-status.textContent="Could not connect to the video library.";
-}
+function(){button.disabled=false;status.textContent="Could not connect to the video library.";}
 );
 }
 
@@ -344,122 +255,74 @@ const stop=new Set([
 "has","its","his","her","our","you","your","will","can","could",
 "would","should","scene","video","footage","image"
 ]);
-
-return String(text||"")
-.toLowerCase()
-.replace(/[^a-z0-9]+/g," ")
-.split(/\s+/)
-.filter(w=>w.length>2&&!stop.has(w));
+return String(text||"").toLowerCase().replace(/[^a-z0-9]+/g," ").split(/\s+/).filter(w=>w.length>2&&!stop.has(w));
 }
 
 function calculateSceneScore(scene,clip){
-const sw=new Set(
-getSearchWords([scene.description||"",(scene.keywords||[]).join(" ")].join(" "))
-);
-
+const sw=new Set(getSearchWords([scene.description||"",(scene.keywords||[]).join(" ")].join(" ")));
 const cw=new Set(getSearchWords(clip.title||""));
 let score=0;
-
-sw.forEach(w=>{
-if(cw.has(w))score++;
-});
-
+sw.forEach(w=>{if(cw.has(w))score++;});
 const title=String(clip.title||"").toLowerCase();
-
 (scene.keywords||[]).forEach(k=>{
 const p=String(k).toLowerCase().trim();
 if(p.length>3&&title.includes(p))score+=3;
 });
-
 return score;
 }
 
-/* Select up to 30 source videos, giving the converter
-   more alternatives when some sources cannot be processed. */
 function buildSceneTasks(scenes,clips){
 const limit=Math.min(30,clips.length);
-
 const ranked=clips.map((clip,index)=>{
 let totalScore=0;
-
-scenes.forEach(scene=>{
-totalScore+=calculateSceneScore(scene,clip);
-});
-
+scenes.forEach(scene=>{totalScore+=calculateSceneScore(scene,clip);});
 return{index,score:totalScore};
 });
-
 ranked.sort((a,b)=>b.score-a.score);
-
 const selected=ranked.slice(0,limit);
 const counts={};
 selected.forEach(item=>counts[item.index]=0);
-
 const tasks=[];
-
 scenes.forEach(scene=>{
 let bestIndex=-1;
 let bestValue=-Infinity;
-
 selected.forEach(item=>{
 const index=item.index;
 const score=calculateSceneScore(scene,clips[index]);
 const value=score*10-counts[index]*1.5;
-
-if(value>bestValue){
-bestValue=value;
-bestIndex=index;
-}
+if(value>bestValue){bestValue=value;bestIndex=index;}
 });
-
 if(bestIndex!==-1){
 counts[bestIndex]++;
-tasks.push({
-scene,
-clipIndex:bestIndex,
-score:calculateSceneScore(scene,clips[bestIndex])
-});
+tasks.push({scene,clipIndex:bestIndex,score:calculateSceneScore(scene,clips[bestIndex])});
 }
 });
-
 return tasks;
 }
 
 function splitSubtitleText(text){
-const sentences=String(text||"")
-.replace(/\s+/g," ")
-.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[];
-
+const sentences=String(text||"").replace(/\s+/g," ").match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[];
 const phrases=[];
-
 sentences.forEach(sentence=>{
 const words=sentence.trim().split(/\s+/).filter(Boolean);
-
 for(let i=0;i<words.length;i+=9){
 const p=words.slice(i,i+9).join(" ").trim();
 if(p)phrases.push(p);
 }
 });
-
 return phrases;
 }
 
 function makeSubtitleCues(text,duration){
 const phrases=splitSubtitleText(text);
-
-if(!phrases.length||!duration||duration<=0){
-throw new Error("Could not prepare subtitles from the script.");
-}
-
+if(!phrases.length||!duration||duration<=0)throw new Error("Could not prepare subtitles from the script.");
 const total=phrases.reduce((n,p)=>n+p.split(/\s+/).length,0);
 let time=0;
-
 return phrases.map((phrase,i)=>{
 const count=phrase.split(/\s+/).length;
 const start=time;
 const end=i===phrases.length-1?duration:time+duration*count/total;
 time=end;
-
 return{text:phrase,start,end};
 });
 }
@@ -470,18 +333,12 @@ const h=Math.floor(ms/3600000);
 const m=Math.floor(ms%3600000/60000);
 const s=Math.floor(ms%60000/1000);
 const r=ms%1000;
-
-return String(h).padStart(2,"0")+":"+
-String(m).padStart(2,"0")+":"+
-String(s).padStart(2,"0")+","+
-String(r).padStart(3,"0");
+return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")+","+String(r).padStart(3,"0");
 }
 
 function makeSrt(text,duration){
 return makeSubtitleCues(text,duration).map((c,i)=>
-(i+1)+"\n"+
-srtTime(c.start)+" --> "+srtTime(c.end)+"\n"+
-c.text.replace(/\r?\n/g," ")+"\n"
+(i+1)+"\n"+srtTime(c.start)+" --> "+srtTime(c.end)+"\n"+c.text.replace(/\r?\n/g," ")+"\n"
 ).join("\n");
 }
 
@@ -489,54 +346,25 @@ c.text.replace(/\r?\n/g," ")+"\n"
 async function getAudioDuration(file){
 const headerBuffer=await file.slice(0,1024*1024).arrayBuffer();
 const view=new DataView(headerBuffer);
-
-if(view.byteLength<44){
-throw new Error("The WAV file is too small or damaged.");
-}
-
+if(view.byteLength<44)throw new Error("The WAV file is too small or damaged.");
 function readText(offset,length){
 let value="";
-for(let i=0;i<length;i++){
-value+=String.fromCharCode(view.getUint8(offset+i));
-}
+for(let i=0;i<length;i++)value+=String.fromCharCode(view.getUint8(offset+i));
 return value;
 }
-
-if(readText(0,4)!=="RIFF"||readText(8,4)!=="WAVE"){
-throw new Error("The selected file is not a valid WAV file.");
-}
-
-let byteRate=0;
-let dataSize=0;
-let offset=12;
-
+if(readText(0,4)!=="RIFF"||readText(8,4)!=="WAVE")throw new Error("The selected file is not a valid WAV file.");
+let byteRate=0,dataSize=0,offset=12;
 while(offset+8<=view.byteLength){
 const chunkName=readText(offset,4);
 const chunkSize=view.getUint32(offset+4,true);
 const chunkData=offset+8;
-
-if(chunkName==="fmt "&&chunkData+16<=view.byteLength){
-byteRate=view.getUint32(chunkData+8,true);
-}
-
-if(chunkName==="data"){
-dataSize=chunkSize;
-break;
-}
-
+if(chunkName==="fmt "&&chunkData+16<=view.byteLength)byteRate=view.getUint32(chunkData+8,true);
+if(chunkName==="data"){dataSize=chunkSize;break;}
 offset=chunkData+chunkSize+(chunkSize%2);
 }
-
-if(!byteRate||!dataSize){
-throw new Error("Could not read WAV audio information.");
-}
-
+if(!byteRate||!dataSize)throw new Error("Could not read WAV audio information.");
 const duration=dataSize/byteRate;
-
-if(!Number.isFinite(duration)||duration<=0){
-throw new Error("Invalid WAV duration.");
-}
-
+if(!Number.isFinite(duration)||duration<=0)throw new Error("Invalid WAV duration.");
 return duration;
 }
 
@@ -547,159 +375,168 @@ navigator.clipboard.writeText(document.getElementById("script").value)
 }
 
 function downloadScript(){
-const blob=new Blob(
-[document.getElementById("script").value],
-{type:"text/plain;charset=utf-8"}
-);
-
+const blob=new Blob([document.getElementById("script").value],{type:"text/plain;charset=utf-8"});
 const url=URL.createObjectURL(blob);
 const a=document.createElement("a");
-
 a.href=url;
 a.download="documentary-script.txt";
 a.click();
-
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
 document.getElementById("audioFile").addEventListener("change",function(){
 const f=this.files[0];
 const s=document.getElementById("audioFileStatus");
-
-if(!f){
-s.textContent="No audio file selected.";
-return;
-}
-
-if(!f.name.toLowerCase().endsWith(".wav")){
-s.textContent="Please select a WAV audio file.";
-this.value="";
-return;
-}
-
+if(!f){s.textContent="No audio file selected.";return;}
+if(!f.name.toLowerCase().endsWith(".wav")){s.textContent="Please select a WAV audio file.";this.value="";return;}
 s.textContent="Selected: "+f.name+" ("+(f.size/1048576).toFixed(1)+" MB)";
 });
 
 async function loadVideoEngine(){
 const button=document.getElementById("loadEngineButton");
 const status=document.getElementById("engineStatus");
-
-if(ffmpegInstance){
-status.textContent="Video engine is already loaded.";
-return;
-}
-
-if(!window.FFmpegWASM||!window.FFmpegWASM.FFmpeg){
-status.textContent="FFmpeg library not found. Refresh the page and try again.";
-return;
-}
-
+if(ffmpegInstance){status.textContent="Video engine is already loaded.";return;}
+if(!window.FFmpegWASM||!window.FFmpegWASM.FFmpeg){status.textContent="FFmpeg library not found. Refresh the page and try again.";return;}
 button.disabled=true;
 status.textContent="Downloading video engine. Please wait...";
-
 try{
 const ffmpeg=new window.FFmpegWASM.FFmpeg();
-
 ffmpeg.on("log",e=>{
 if(e&&e.message){
 ffmpegLogs.push(e.message);
-
-if(ffmpegLogs.length>100){
-ffmpegLogs.shift();
-}
-
-if(/error|invalid|failed|unsupported/i.test(e.message)){
-status.textContent="FFmpeg: "+e.message;
-}
+if(ffmpegLogs.length>150)ffmpegLogs.shift();
+if(/error|invalid|failed|unsupported/i.test(e.message))status.textContent="FFmpeg: "+e.message;
 }
 });
-
 const base="https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
-
 async function blobURL(url,type){
 const r=await fetch(url);
-
-if(!r.ok){
-throw new Error("Could not download FFmpeg engine.");
+if(!r.ok)throw new Error("Could not download FFmpeg engine.");
+return URL.createObjectURL(new Blob([await r.arrayBuffer()],{type}));
 }
-
-const data=await r.arrayBuffer();
-
-return URL.createObjectURL(
-new Blob([data],{type})
-);
-}
-
 ffmpegCoreBlobURL=await blobURL(base+"/ffmpeg-core.js","text/javascript");
 ffmpegWasmBlobURL=await blobURL(base+"/ffmpeg-core.wasm","application/wasm");
-
-await ffmpeg.load({
-coreURL:ffmpegCoreBlobURL,
-wasmURL:ffmpegWasmBlobURL
-});
-
+await ffmpeg.load({coreURL:ffmpegCoreBlobURL,wasmURL:ffmpegWasmBlobURL});
 ffmpegInstance=ffmpeg;
 status.textContent="Video engine loaded successfully!";
-
-}catch(e){
-status.textContent="Engine loading error: "+(e.message||String(e));
-}finally{
-button.disabled=false;
-}
+}catch(e){status.textContent="Engine loading error: "+(e.message||String(e));}
+finally{button.disabled=false;}
 }
 
 async function safeDelete(name){
 if(!ffmpegInstance)return;
+try{await ffmpegInstance.deleteFile(name);}catch(e){}
+}
 
+/*
+ Download from Wikimedia using several routes.
+ Public proxies can impose size limits or temporary restrictions.
+ The direct route is attempted as well.
+*/
+async function downloadClipBytes(url){
+const routes=[
+{
+name:"Wikimedia direct",
+url:url
+},
+{
+name:"CORS Proxy",
+url:"https://corsproxy.io/?url="+encodeURIComponent(url)
+},
+{
+name:"AllOrigins",
+url:"https://api.allorigins.win/raw?url="+encodeURIComponent(url)
+},
+{
+name:"CodeTabs",
+url:"https://api.codetabs.com/v1/proxy?quest="+encodeURIComponent(url)
+}
+];
+
+const errors=[];
+
+for(const route of routes){
 try{
-await ffmpegInstance.deleteFile(name);
-}catch(e){}
+const controller=new AbortController();
+const timer=setTimeout(()=>controller.abort(),120000);
+
+let response;
+try{
+response=await fetch(route.url,{
+method:"GET",
+signal:controller.signal,
+cache:"no-store"
+});
+}finally{
+clearTimeout(timer);
+}
+
+if(!response.ok){
+throw new Error("HTTP "+response.status);
+}
+
+const type=(response.headers.get("content-type")||"").toLowerCase();
+
+if(type.includes("text/html")||type.includes("application/json")){
+throw new Error("Returned webpage/data instead of video: "+type);
+}
+
+const blob=await response.blob();
+
+if(!blob.size){
+throw new Error("Downloaded file is empty.");
+}
+
+if(blob.size>60*1048576){
+throw new Error("File is larger than 60 MB.");
+}
+
+const bytes=new Uint8Array(await blob.arrayBuffer());
+
+/* Check common video container signatures. */
+const head=new TextDecoder("latin1").decode(bytes.subarray(0,64));
+const isMP4=head.includes("ftyp");
+const isWebM=bytes.length>=4&&bytes[0]===0x1A&&bytes[1]===0x45&&bytes[2]===0xDF&&bytes[3]===0xA3;
+const isOgg=head.startsWith("OggS");
+const isAVI=head.startsWith("RIFF")&&head.includes("AVI ");
+
+if(!isMP4&&!isWebM&&!isOgg&&!isAVI){
+throw new Error("The downloaded data does not look like a supported video file. Content-Type: "+(type||"unknown"));
+}
+
+return{bytes:bytes,route:route.name,type:type,size:blob.size};
+
+}catch(e){
+errors.push(route.name+": "+(e.message||String(e)));
+}
+}
+
+throw new Error("All download methods failed:\n"+errors.join("\n"));
 }
 
 /* Convert one source clip with low-memory settings. */
 async function processClip(clip,clipIndex,status,number,total){
-const input="src-"+clipIndex+".webm";
+const input="src-"+clipIndex+".bin";
 const output="clip-"+clipIndex+".mp4";
 
 try{
+status.textContent="Downloading video "+number+" of "+total+"...\n"+(clip.title||"Untitled");
+
+if(!clip.url)throw new Error("Missing video URL.");
+
+const downloaded=await downloadClipBytes(clip.url);
+const bytes=downloaded.bytes;
+
 status.textContent=
-"Downloading video "+number+" of "+total+"...\n"+
-(clip.title||"Untitled");
-
-if(!clip.url){
-throw new Error("Missing video URL.");
-}
-
-let response=await fetch(clip.url);
-
-if(!response.ok){
-throw new Error("Download failed: HTTP "+response.status);
-}
-
-const type=response.headers.get("content-type")||"unknown";
-
-if(type.includes("text/html")||type.includes("application/json")){
-throw new Error("The source returned a web page, not a video ("+type+").");
-}
-
-let blob=await response.blob();
-
-if(!blob.size||blob.size>60*1048576){
-throw new Error("Video is empty or larger than 60 MB.");
-}
-
-let bytes=new Uint8Array(await blob.arrayBuffer());
+"Downloaded "+(downloaded.size/1048576).toFixed(1)+" MB using "+
+downloaded.route+". Converting video "+number+" of "+total+"...";
 
 await safeDelete(input);
 await safeDelete(output);
 
 await ffmpegInstance.writeFile(input,bytes);
 
-bytes=null;
-blob=null;
-response=null;
-
-status.textContent="Converting video "+number+" of "+total+"...";
+ffmpegLogs=[];
 
 const firstArgs=[
 "-y",
@@ -719,50 +556,44 @@ const firstArgs=[
 "-bufsize","700k",
 "-pix_fmt","yuv420p",
 "-r","10",
-"-movflags","+faststart",
 output
 ];
-
-ffmpegLogs=[];
 
 let code=await ffmpegInstance.exec(firstArgs,180000);
 
 if(code!==0){
-const firstError=ffmpegLogs.slice(-12).join("\n");
-
+const firstError=ffmpegLogs.slice(-15).join("\n");
 await safeDelete(output);
 
-status.textContent=
-"First conversion method failed. Trying another method...\n"+
-(clip.title||"Untitled");
+status.textContent="First conversion method failed. Trying a second method...";
+
+ffmpegLogs=[];
 
 const secondArgs=[
 "-y",
 "-hide_banner",
 "-loglevel","warning",
+"-fflags","+genpts",
 "-i",input,
 "-t","10",
-"-vf","scale=426:240:force_original_aspect_ratio=decrease,pad=426:240:(ow-iw)/2:(oh-ih)/2,fps=10,setsar=1",
+"-vf","scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,fps=8,setsar=1",
 "-an",
 "-threads","1",
 "-c:v","mpeg4",
-"-b:v","250k",
+"-b:v","220k",
 "-pix_fmt","yuv420p",
-"-r","10",
-"-movflags","+faststart",
+"-r","8",
 output
 ];
 
-ffmpegLogs=[];
 code=await ffmpegInstance.exec(secondArgs,180000);
 
 if(code!==0){
-const secondError=ffmpegLogs.slice(-15).join("\n");
-
+const secondError=ffmpegLogs.slice(-20).join("\n");
 throw new Error(
-"Both conversion attempts failed.\n"+
-"First attempt:\n"+firstError+"\n"+
-"Second attempt:\n"+secondError
+"Both FFmpeg conversion attempts failed.\n"+
+"First attempt:\n"+firstError+
+"\nSecond attempt:\n"+secondError
 );
 }
 }
@@ -771,12 +602,7 @@ return output;
 
 }catch(e){
 await safeDelete(output);
-
-throw new Error(
-(clip.title||"Video "+number)+": "+
-(e.message||String(e))
-);
-
+throw new Error((clip.title||"Video "+number)+": "+(e.message||String(e)));
 }finally{
 await safeDelete(input);
 }
@@ -788,30 +614,11 @@ const status=document.getElementById("videoStatus");
 const result=document.getElementById("videoResult");
 const audioFile=document.getElementById("audioFile").files[0];
 
-if(!ffmpegInstance){
-status.textContent="First click Load video engine.";
-return;
-}
-
-if(!Array.isArray(oceanClips)||oceanClips.length<3){
-status.textContent="First click Find matching videos.";
-return;
-}
-
-if(!Array.isArray(visualScenes)||!visualScenes.length){
-status.textContent="Generate a script and visual scene plan first.";
-return;
-}
-
-if(!audioFile){
-status.textContent="Please select your WAV voice-over file first.";
-return;
-}
-
-if(audioFile.size>100*1048576){
-status.textContent="The WAV file is larger than 100 MB.";
-return;
-}
+if(!ffmpegInstance){status.textContent="First click Load video engine.";return;}
+if(!Array.isArray(oceanClips)||oceanClips.length<3){status.textContent="First click Find matching videos.";return;}
+if(!Array.isArray(visualScenes)||!visualScenes.length){status.textContent="Generate a script and visual scene plan first.";return;}
+if(!audioFile){status.textContent="Please select your WAV voice-over file first.";return;}
+if(audioFile.size>100*1048576){status.textContent="The WAV file is larger than 100 MB.";return;}
 
 button.disabled=true;
 result.style.display="none";
@@ -825,17 +632,17 @@ const tempNames=[
 ];
 
 let processed={};
+let failureDetails=[];
 
 try{
 status.textContent="Cleaning temporary files...";
 
-for(const n of tempNames){
-await safeDelete(n);
-}
+for(const n of tempNames)await safeDelete(n);
 
 for(let i=0;i<oceanClips.length;i++){
-await safeDelete("src-"+i+".webm");
+await safeDelete("src-"+i+".bin");
 await safeDelete("clip-"+i+".mp4");
+await safeDelete("src-"+i+".webm");
 }
 
 status.textContent="Reading narration duration...";
@@ -848,26 +655,18 @@ throw new Error("Could not read the WAV duration.");
 
 const script=document.getElementById("script").value.trim();
 
-if(!script){
-throw new Error("The script is empty.");
-}
+if(!script)throw new Error("The script is empty.");
 
 const tasks=buildSceneTasks(visualScenes,oceanClips);
 
-if(tasks.length<3){
-throw new Error("Could not match enough scenes with videos.");
-}
+if(tasks.length<3)throw new Error("Could not match enough scenes with videos.");
 
 const unique=[...new Set(tasks.map(t=>t.clipIndex))];
 
-status.textContent=
-"Preparing up to "+unique.length+
-" source videos. Checking alternatives if some fail.";
+status.textContent="Preparing up to "+unique.length+" source videos. Checking alternatives if some fail.";
 
 let success=0;
 
-/* Try sources one by one. Skip failures and continue.
-   Stop once 6 working sources have been found. */
 for(let i=0;i<unique.length;i++){
 const index=unique[i];
 
@@ -884,19 +683,18 @@ success++;
 
 status.textContent=
 "Successfully converted "+success+
-" videos. Checking more sources ("+(i+1)+
-" of "+unique.length+")...";
+" videos. Checking more sources ("+(i+1)+" of "+unique.length+")...";
 
-if(success>=6){
-break;
-}
+if(success>=6)break;
 
 }catch(e){
+const message=e.message||String(e);
+failureDetails.push(message);
 console.warn("Skipped source clip",index,e);
 
 status.textContent=
 "Skipped video "+(i+1)+" of "+unique.length+
-": "+e.message;
+": "+message;
 }
 }
 
@@ -904,24 +702,19 @@ if(success<3){
 throw new Error(
 "Only "+success+
 " source clips could be converted out of "+unique.length+
-" attempts. At least 3 are required. "+
-"Please try searching for footage again."
+" attempts. At least 3 are required.\n\n"+
+"Detailed errors:\n"+
+failureDetails.slice(0,8).join("\n\n")
 );
 }
 
-const ordered=tasks
-.map(t=>processed[t.clipIndex])
-.filter(Boolean);
+const ordered=tasks.map(t=>processed[t.clipIndex]).filter(Boolean);
 
-if(ordered.length<3){
-throw new Error("Not enough usable scenes were produced.");
-}
+if(ordered.length<3)throw new Error("Not enough usable scenes were produced.");
 
 status.textContent="Joining "+ordered.length+" scenes...";
 
-const concat=ordered
-.map(n=>"file '"+n+"'")
-.join("\n");
+const concat=ordered.map(n=>"file '"+n+"'").join("\n");
 
 await ffmpegInstance.writeFile(
 "concat.txt",
@@ -934,19 +727,14 @@ const joined=await ffmpegInstance.exec([
 "-safe","0",
 "-i","concat.txt",
 "-c","copy",
-"-movflags","+faststart",
 "documentary-base.mp4"
 ],180000);
 
 if(joined!==0){
-throw new Error("Could not join the converted scenes.");
+throw new Error("Could not join the converted scenes.\n"+ffmpegLogs.slice(-20).join("\n"));
 }
 
-/* Delete individual clips immediately after joining. */
-for(const n of Object.values(processed)){
-await safeDelete(n);
-}
-
+for(const n of Object.values(processed))await safeDelete(n);
 processed={};
 
 await safeDelete("concat.txt");
@@ -955,19 +743,16 @@ status.textContent="Preparing voice-over and subtitle track...";
 
 const audioBytes=new Uint8Array(await audioFile.arrayBuffer());
 
-await ffmpegInstance.writeFile(
-"voiceover.wav",
-audioBytes
-);
+await ffmpegInstance.writeFile("voiceover.wav",audioBytes);
 
 await ffmpegInstance.writeFile(
 "subtitles.srt",
 new TextEncoder().encode(makeSrt(script,duration))
 );
 
-status.textContent=
-"Combining video, voice-over and subtitles. "+
-"Please wait and do not close this page...";
+status.textContent="Combining video, voice-over and subtitles. Please wait and do not close this page...";
+
+ffmpegLogs=[];
 
 const finalCode=await ffmpegInstance.exec([
 "-y",
@@ -984,14 +769,13 @@ const finalCode=await ffmpegInstance.exec([
 "-c:s","mov_text",
 "-metadata:s:s:0","language=eng",
 "-t",String(duration),
-"-movflags","+faststart",
 "documentary-final.mp4"
 ],300000);
 
 if(finalCode!==0){
 throw new Error(
-"FFmpeg could not create the final MP4. "+
-"Try a smaller WAV file or reload the page."
+"FFmpeg could not create the final MP4.\n"+
+ffmpegLogs.slice(-25).join("\n")
 );
 }
 
@@ -999,13 +783,9 @@ status.textContent="Preparing finished MP4...";
 
 const output=await ffmpegInstance.readFile("documentary-final.mp4");
 
-if(!output||!output.length){
-throw new Error("The finished MP4 is empty.");
-}
+if(!output||!output.length)throw new Error("The finished MP4 is empty.");
 
-if(videoURL){
-URL.revokeObjectURL(videoURL);
-}
+if(videoURL)URL.revokeObjectURL(videoURL);
 
 const videoBlob=new Blob([output],{type:"video/mp4"});
 videoURL=URL.createObjectURL(videoBlob);
@@ -1024,27 +804,22 @@ Math.round(duration%60)+
 
 }catch(e){
 console.error("Video creation failed:",e);
-
 status.textContent=
 "Video creation error: "+
 (e.message||String(e))+
 "\nPlease send me this complete error message.";
-
 }finally{
 button.disabled=false;
 
-for(const n of Object.values(processed)){
-await safeDelete(n);
-}
+for(const n of Object.values(processed))await safeDelete(n);
 
 for(let i=0;i<oceanClips.length;i++){
-await safeDelete("src-"+i+".webm");
+await safeDelete("src-"+i+".bin");
 await safeDelete("clip-"+i+".mp4");
+await safeDelete("src-"+i+".webm");
 }
 
-for(const n of tempNames){
-await safeDelete(n);
-}
+for(const n of tempNames)await safeDelete(n);
 }
 }
 </script>
