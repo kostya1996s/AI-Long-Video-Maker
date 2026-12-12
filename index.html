@@ -374,10 +374,10 @@ if(p.length>3&&title.includes(p))score+=3;
 return score;
 }
 
-/* Select the 12 most relevant source videos instead of keeping
-   every available video in FFmpeg memory. */
+/* Select up to 30 source videos, giving the converter
+   more alternatives when some sources cannot be processed. */
 function buildSceneTasks(scenes,clips){
-const limit=Math.min(12,clips.length);
+const limit=Math.min(30,clips.length);
 
 const ranked=clips.map((clip,index)=>{
 let totalScore=0;
@@ -404,8 +404,6 @@ let bestValue=-Infinity;
 selected.forEach(item=>{
 const index=item.index;
 const score=calculateSceneScore(scene,clips[index]);
-
-/* Prefer matching footage, but distribute repeated scenes. */
 const value=score*10-counts[index]*1.5;
 
 if(value>bestValue){
@@ -487,8 +485,7 @@ c.text.replace(/\r?\n/g," ")+"\n"
 ).join("\n");
 }
 
-/* Read WAV duration from its header.
-   This avoids decoding the entire audio file into browser memory. */
+/* Read WAV duration from its header without decoding the full audio. */
 async function getAudioDuration(file){
 const headerBuffer=await file.slice(0,1024*1024).arrayBuffer();
 const view=new DataView(headerBuffer);
@@ -659,7 +656,7 @@ await ffmpegInstance.deleteFile(name);
 }catch(e){}
 }
 
-/* Convert one source clip using lower memory settings. */
+/* Convert one source clip with low-memory settings. */
 async function processClip(clip,clipIndex,status,number,total){
 const input="src-"+clipIndex+".webm";
 const output="clip-"+clipIndex+".mp4";
@@ -698,7 +695,6 @@ await safeDelete(output);
 
 await ffmpegInstance.writeFile(input,bytes);
 
-/* Release browser-side references after writing into FFmpeg. */
 bytes=null;
 blob=null;
 response=null;
@@ -771,9 +767,6 @@ throw new Error(
 }
 }
 
-/* Do not read the converted file into JavaScript memory here.
-   The unused readFile operation caused unnecessary memory allocation. */
-
 return output;
 
 }catch(e){
@@ -840,7 +833,6 @@ for(const n of tempNames){
 await safeDelete(n);
 }
 
-/* Remove files left behind by a previous interrupted attempt. */
 for(let i=0;i<oceanClips.length;i++){
 await safeDelete("src-"+i+".webm");
 await safeDelete("clip-"+i+".mp4");
@@ -869,11 +861,13 @@ throw new Error("Could not match enough scenes with videos.");
 const unique=[...new Set(tasks.map(t=>t.clipIndex))];
 
 status.textContent=
-"Preparing "+unique.length+
-" source videos. Memory-saving mode is active.";
+"Preparing up to "+unique.length+
+" source videos. Checking alternatives if some fail.";
 
 let success=0;
 
+/* Try sources one by one. Skip failures and continue.
+   Stop once 6 working sources have been found. */
 for(let i=0;i<unique.length;i++){
 const index=unique[i];
 
@@ -888,19 +882,30 @@ unique.length
 
 success++;
 
+status.textContent=
+"Successfully converted "+success+
+" videos. Checking more sources ("+(i+1)+
+" of "+unique.length+")...";
+
+if(success>=6){
+break;
+}
+
 }catch(e){
 console.warn("Skipped source clip",index,e);
 
 status.textContent=
-"Skipped video "+(i+1)+": "+e.message;
+"Skipped video "+(i+1)+" of "+unique.length+
+": "+e.message;
 }
 }
 
 if(success<3){
 throw new Error(
 "Only "+success+
-" source clips could be converted. At least 3 are required. "+
-"Try searching for footage again."
+" source clips could be converted out of "+unique.length+
+" attempts. At least 3 are required. "+
+"Please try searching for footage again."
 );
 }
 
@@ -937,7 +942,7 @@ if(joined!==0){
 throw new Error("Could not join the converted scenes.");
 }
 
-/* Delete all individual clips immediately after joining. */
+/* Delete individual clips immediately after joining. */
 for(const n of Object.values(processed)){
 await safeDelete(n);
 }
@@ -960,7 +965,6 @@ await ffmpegInstance.writeFile(
 new TextEncoder().encode(makeSrt(script,duration))
 );
 
-/* Release the browser-side audio buffer reference. */
 status.textContent=
 "Combining video, voice-over and subtitles. "+
 "Please wait and do not close this page...";
@@ -1029,7 +1033,6 @@ status.textContent=
 }finally{
 button.disabled=false;
 
-/* Clean all temporary FFmpeg files, including interrupted conversions. */
 for(const n of Object.values(processed)){
 await safeDelete(n);
 }
