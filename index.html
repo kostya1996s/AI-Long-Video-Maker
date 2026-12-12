@@ -808,8 +808,8 @@ async function processClip(clip, clipIndex, status, number, total) {
   const outputName = "scene-clip-" + clipIndex + ".mp4";
 
   status.textContent =
-    "Preparing matching video " + number + " of " + total + "...\n" +
-    "Video: " + (clip.title || "Untitled");
+    "Downloading video " + number + " of " + total + "...\n" +
+    (clip.title || "Untitled");
 
   try {
     const response = await fetch(clip.url);
@@ -829,59 +829,35 @@ async function processClip(clip, clipIndex, status, number, total) {
       new Uint8Array(await blob.arrayBuffer())
     );
 
-    // First attempt: normal conversion.
     status.textContent =
-      "Processing video " + number + " of " + total + "...";
+      "Converting video " + number + " of " + total + "...";
 
-    let exitCode = await ffmpegInstance.exec([
-      "-stream_loop", "-1",
+    const args = [
+      "-fflags", "+discardcorrupt+genpts",
+      "-err_detect", "ignore_err",
       "-i", inputName,
       "-t", "10",
       "-vf",
-      "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1",
+      "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,tpad=stop_mode=clone:stop_duration=10,trim=duration=10",
       "-an",
       "-threads", "1",
       "-c:v", "mpeg4",
       "-q:v", "8",
       "-pix_fmt", "yuv420p",
       "-r", "24",
+      "-movflags", "+faststart",
       outputName
-    ]);
+    ];
 
-    // Second attempt: ignore damaged frames.
-    if (exitCode !== 0) {
-      status.textContent =
-        "Retrying video " + number + " with recovery settings...";
-
-      try {
-        await ffmpegInstance.deleteFile(outputName);
-      } catch (e) {}
-
-      exitCode = await ffmpegInstance.exec([
-        "-fflags", "+discardcorrupt+genpts",
-        "-err_detect", "ignore_err",
-        "-stream_loop", "-1",
-        "-i", inputName,
-        "-t", "10",
-        "-vf",
-        "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1",
-        "-an",
-        "-threads", "1",
-        "-c:v", "mpeg4",
-        "-q:v", "8",
-        "-pix_fmt", "yuv420p",
-        "-r", "24",
-        outputName
-      ]);
-    }
+    const exitCode = await ffmpegInstance.exec(args, 120000);
 
     if (exitCode !== 0) {
-      throw new Error("Video could not be converted.");
+      throw new Error("Conversion failed or timed out.");
     }
 
-    const outputInfo = await ffmpegInstance.readFile(outputName);
+    const output = await ffmpegInstance.readFile(outputName);
 
-    if (!outputInfo || outputInfo.length === 0) {
+    if (!output || output.length === 0) {
       throw new Error("Converted video is empty.");
     }
 
