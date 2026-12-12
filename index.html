@@ -811,46 +811,87 @@ async function processClip(clip, clipIndex, status, number, total) {
     "Preparing matching video " + number + " of " + total + "...\n" +
     "Video: " + (clip.title || "Untitled");
 
-  const response = await fetch(clip.url);
-
-  if (!response.ok) {
-    throw new Error("Could not download video: " + (clip.title || ""));
-  }
-
-  const blob = await response.blob();
-
-  if (!blob.size || blob.size > 80 * 1024 * 1024) {
-    throw new Error("Invalid or oversized video: " + (clip.title || ""));
-  }
-
-  await ffmpegInstance.writeFile(
-    inputName,
-    new Uint8Array(await blob.arrayBuffer())
-  );
-
-  const exitCode = await ffmpegInstance.exec([
-    "-stream_loop", "-1",
-    "-i", inputName,
-    "-t", "10",
-    "-vf",
-    "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1",
-    "-an",
-    "-c:v", "mpeg4",
-    "-q:v", "8",
-    "-pix_fmt", "yuv420p",
-    "-r", "24",
-    outputName
-  ]);
-
   try {
-    await ffmpegInstance.deleteFile(inputName);
-  } catch (e) {}
+    const response = await fetch(clip.url);
 
-  if (exitCode !== 0) {
-    throw new Error("Video conversion failed.");
+    if (!response.ok) {
+      throw new Error("Could not download video.");
+    }
+
+    const blob = await response.blob();
+
+    if (!blob.size || blob.size > 80 * 1024 * 1024) {
+      throw new Error("Invalid or oversized video.");
+    }
+
+    await ffmpegInstance.writeFile(
+      inputName,
+      new Uint8Array(await blob.arrayBuffer())
+    );
+
+    // First attempt: normal conversion.
+    status.textContent =
+      "Processing video " + number + " of " + total + "...";
+
+    let exitCode = await ffmpegInstance.exec([
+      "-stream_loop", "-1",
+      "-i", inputName,
+      "-t", "10",
+      "-vf",
+      "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1",
+      "-an",
+      "-threads", "1",
+      "-c:v", "mpeg4",
+      "-q:v", "8",
+      "-pix_fmt", "yuv420p",
+      "-r", "24",
+      outputName
+    ]);
+
+    // Second attempt: ignore damaged frames.
+    if (exitCode !== 0) {
+      status.textContent =
+        "Retrying video " + number + " with recovery settings...";
+
+      try {
+        await ffmpegInstance.deleteFile(outputName);
+      } catch (e) {}
+
+      exitCode = await ffmpegInstance.exec([
+        "-fflags", "+discardcorrupt+genpts",
+        "-err_detect", "ignore_err",
+        "-stream_loop", "-1",
+        "-i", inputName,
+        "-t", "10",
+        "-vf",
+        "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1",
+        "-an",
+        "-threads", "1",
+        "-c:v", "mpeg4",
+        "-q:v", "8",
+        "-pix_fmt", "yuv420p",
+        "-r", "24",
+        outputName
+      ]);
+    }
+
+    if (exitCode !== 0) {
+      throw new Error("Video could not be converted.");
+    }
+
+    const outputInfo = await ffmpegInstance.readFile(outputName);
+
+    if (!outputInfo || outputInfo.length === 0) {
+      throw new Error("Converted video is empty.");
+    }
+
+    return outputName;
+
+  } finally {
+    try {
+      await ffmpegInstance.deleteFile(inputName);
+    } catch (e) {}
   }
-
-  return outputName;
 }
 
 
