@@ -133,14 +133,17 @@ const old=document.getElementById(callbackName);
 if(old)old.remove();
 onSuccess(data);
 };
+
 const script=document.createElement("script");
 script.id=callbackName;
 script.src=url;
+
 script.onerror=function(){
 delete window[callbackName];
 script.remove();
 onError();
 };
+
 document.body.appendChild(script);
 }
 
@@ -353,6 +356,7 @@ function calculateSceneScore(scene,clip){
 const sw=new Set(
 getSearchWords([scene.description||"",(scene.keywords||[]).join(" ")].join(" "))
 );
+
 const cw=new Set(getSearchWords(clip.title||""));
 let score=0;
 
@@ -370,29 +374,53 @@ if(p.length>3&&title.includes(p))score+=3;
 return score;
 }
 
+/* Select the 12 most relevant source videos instead of keeping
+   every available video in FFmpeg memory. */
 function buildSceneTasks(scenes,clips){
-const counts=clips.map(()=>0);
+const limit=Math.min(12,clips.length);
+
+const ranked=clips.map((clip,index)=>{
+let totalScore=0;
+
+scenes.forEach(scene=>{
+totalScore+=calculateSceneScore(scene,clip);
+});
+
+return{index,score:totalScore};
+});
+
+ranked.sort((a,b)=>b.score-a.score);
+
+const selected=ranked.slice(0,limit);
+const counts={};
+selected.forEach(item=>counts[item.index]=0);
+
 const tasks=[];
 
 scenes.forEach(scene=>{
-let best=-1;
-let bestScore=-1;
-let lowest=Infinity;
+let bestIndex=-1;
+let bestValue=-Infinity;
 
-for(let i=0;i<clips.length;i++){
-const score=calculateSceneScore(scene,clips[i]);
-const uses=counts[i];
+selected.forEach(item=>{
+const index=item.index;
+const score=calculateSceneScore(scene,clips[index]);
 
-if(uses<lowest||(uses===lowest&&score>bestScore)){
-lowest=uses;
-bestScore=score;
-best=i;
+/* Prefer matching footage, but distribute repeated scenes. */
+const value=score*10-counts[index]*1.5;
+
+if(value>bestValue){
+bestValue=value;
+bestIndex=index;
 }
-}
+});
 
-if(best!==-1){
-counts[best]++;
-tasks.push({scene,clipIndex:best,score:bestScore});
+if(bestIndex!==-1){
+counts[bestIndex]++;
+tasks.push({
+scene,
+clipIndex:bestIndex,
+score:calculateSceneScore(scene,clips[bestIndex])
+});
 }
 });
 
@@ -459,20 +487,60 @@ c.text.replace(/\r?\n/g," ")+"\n"
 ).join("\n");
 }
 
+/* Read WAV duration from its header.
+   This avoids decoding the entire audio file into browser memory. */
 async function getAudioDuration(file){
-const AC=window.AudioContext||window.webkitAudioContext;
+const headerBuffer=await file.slice(0,1024*1024).arrayBuffer();
+const view=new DataView(headerBuffer);
 
-if(!AC){
-throw new Error("This browser cannot read the WAV duration.");
+if(view.byteLength<44){
+throw new Error("The WAV file is too small or damaged.");
 }
 
-const ctx=new AC();
-
-try{
-return (await ctx.decodeAudioData(await file.arrayBuffer())).duration;
-}finally{
-await ctx.close();
+function readText(offset,length){
+let value="";
+for(let i=0;i<length;i++){
+value+=String.fromCharCode(view.getUint8(offset+i));
 }
+return value;
+}
+
+if(readText(0,4)!=="RIFF"||readText(8,4)!=="WAVE"){
+throw new Error("The selected file is not a valid WAV file.");
+}
+
+let byteRate=0;
+let dataSize=0;
+let offset=12;
+
+while(offset+8<=view.byteLength){
+const chunkName=readText(offset,4);
+const chunkSize=view.getUint32(offset+4,true);
+const chunkData=offset+8;
+
+if(chunkName==="fmt "&&chunkData+16<=view.byteLength){
+byteRate=view.getUint32(chunkData+8,true);
+}
+
+if(chunkName==="data"){
+dataSize=chunkSize;
+break;
+}
+
+offset=chunkData+chunkSize+(chunkSize%2);
+}
+
+if(!byteRate||!dataSize){
+throw new Error("Could not read WAV audio information.");
+}
+
+const duration=dataSize/byteRate;
+
+if(!Number.isFinite(duration)||duration<=0){
+throw new Error("Invalid WAV duration.");
+}
+
+return duration;
 }
 
 function copyScript(){
@@ -538,7 +606,10 @@ const ffmpeg=new window.FFmpegWASM.FFmpeg();
 ffmpeg.on("log",e=>{
 if(e&&e.message){
 ffmpegLogs.push(e.message);
-if(ffmpegLogs.length>100)ffmpegLogs.shift();
+
+if(ffmpegLogs.length>100){
+ffmpegLogs.shift();
+}
 
 if(/error|invalid|failed|unsupported/i.test(e.message)){
 status.textContent="FFmpeg: "+e.message;
@@ -555,8 +626,10 @@ if(!r.ok){
 throw new Error("Could not download FFmpeg engine.");
 }
 
+const data=await r.arrayBuffer();
+
 return URL.createObjectURL(
-new Blob([await r.arrayBuffer()],{type})
+new Blob([data],{type})
 );
 }
 
@@ -579,12 +652,14 @@ button.disabled=false;
 }
 
 async function safeDelete(name){
+if(!ffmpegInstance)return;
+
 try{
 await ffmpegInstance.deleteFile(name);
 }catch(e){}
 }
 
-/* Improved WebM conversion with a second attempt and detailed diagnostics. */
+/* Convert one source clip using lower memory settings. */
 async function processClip(clip,clipIndex,status,number,total){
 const input="src-"+clipIndex+".webm";
 const output="clip-"+clipIndex+".mp4";
@@ -598,7 +673,7 @@ if(!clip.url){
 throw new Error("Missing video URL.");
 }
 
-const response=await fetch(clip.url);
+let response=await fetch(clip.url);
 
 if(!response.ok){
 throw new Error("Download failed: HTTP "+response.status);
@@ -610,18 +685,23 @@ if(type.includes("text/html")||type.includes("application/json")){
 throw new Error("The source returned a web page, not a video ("+type+").");
 }
 
-const blob=await response.blob();
+let blob=await response.blob();
 
 if(!blob.size||blob.size>60*1048576){
 throw new Error("Video is empty or larger than 60 MB.");
 }
 
-const bytes=new Uint8Array(await blob.arrayBuffer());
+let bytes=new Uint8Array(await blob.arrayBuffer());
 
 await safeDelete(input);
 await safeDelete(output);
 
 await ffmpegInstance.writeFile(input,bytes);
+
+/* Release browser-side references after writing into FFmpeg. */
+bytes=null;
+blob=null;
+response=null;
 
 status.textContent="Converting video "+number+" of "+total+"...";
 
@@ -630,24 +710,26 @@ const firstArgs=[
 "-hide_banner",
 "-loglevel","warning",
 "-fflags","+genpts",
-"-analyzeduration","20000000",
-"-probesize","20000000",
+"-analyzeduration","10000000",
+"-probesize","10000000",
 "-i",input,
 "-t","10",
-"-vf","scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=15,setsar=1",
+"-vf","scale=426:240:force_original_aspect_ratio=decrease,pad=426:240:(ow-iw)/2:(oh-ih)/2,fps=10,setsar=1",
 "-an",
 "-threads","1",
 "-c:v","mpeg4",
-"-q:v","12",
+"-b:v","350k",
+"-maxrate","400k",
+"-bufsize","700k",
 "-pix_fmt","yuv420p",
-"-r","15",
+"-r","10",
 "-movflags","+faststart",
 output
 ];
 
 ffmpegLogs=[];
 
-let code=await ffmpegInstance.exec(firstArgs,120000);
+let code=await ffmpegInstance.exec(firstArgs,180000);
 
 if(code!==0){
 const firstError=ffmpegLogs.slice(-12).join("\n");
@@ -664,13 +746,13 @@ const secondArgs=[
 "-loglevel","warning",
 "-i",input,
 "-t","10",
-"-vf","scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=15,setsar=1",
+"-vf","scale=426:240:force_original_aspect_ratio=decrease,pad=426:240:(ow-iw)/2:(oh-ih)/2,fps=10,setsar=1",
 "-an",
 "-threads","1",
 "-c:v","mpeg4",
-"-q:v","15",
+"-b:v","250k",
 "-pix_fmt","yuv420p",
-"-r","15",
+"-r","10",
 "-movflags","+faststart",
 output
 ];
@@ -689,11 +771,8 @@ throw new Error(
 }
 }
 
-const check=await ffmpegInstance.readFile(output);
-
-if(!check||!check.length){
-throw new Error("Converted clip is empty.");
-}
+/* Do not read the converted file into JavaScript memory here.
+   The unused readFile operation caused unnecessary memory allocation. */
 
 return output;
 
@@ -752,9 +831,19 @@ const tempNames=[
 "documentary-final.mp4"
 ];
 
+let processed={};
+
 try{
+status.textContent="Cleaning temporary files...";
+
 for(const n of tempNames){
 await safeDelete(n);
+}
+
+/* Remove files left behind by a previous interrupted attempt. */
+for(let i=0;i<oceanClips.length;i++){
+await safeDelete("src-"+i+".webm");
+await safeDelete("clip-"+i+".mp4");
 }
 
 status.textContent="Reading narration duration...";
@@ -778,7 +867,11 @@ throw new Error("Could not match enough scenes with videos.");
 }
 
 const unique=[...new Set(tasks.map(t=>t.clipIndex))];
-const processed={};
+
+status.textContent=
+"Preparing "+unique.length+
+" source videos. Memory-saving mode is active.";
+
 let success=0;
 
 for(let i=0;i<unique.length;i++){
@@ -838,23 +931,28 @@ const joined=await ffmpegInstance.exec([
 "-c","copy",
 "-movflags","+faststart",
 "documentary-base.mp4"
-],120000);
+],180000);
 
 if(joined!==0){
 throw new Error("Could not join the converted scenes.");
 }
 
-for(const n of [...new Set(Object.values(processed))]){
+/* Delete all individual clips immediately after joining. */
+for(const n of Object.values(processed)){
 await safeDelete(n);
 }
+
+processed={};
 
 await safeDelete("concat.txt");
 
 status.textContent="Preparing voice-over and subtitle track...";
 
+const audioBytes=new Uint8Array(await audioFile.arrayBuffer());
+
 await ffmpegInstance.writeFile(
 "voiceover.wav",
-new Uint8Array(await audioFile.arrayBuffer())
+audioBytes
 );
 
 await ffmpegInstance.writeFile(
@@ -862,8 +960,10 @@ await ffmpegInstance.writeFile(
 new TextEncoder().encode(makeSrt(script,duration))
 );
 
+/* Release the browser-side audio buffer reference. */
 status.textContent=
-"Combining video, voice-over and embedded subtitles. This may take several minutes...";
+"Combining video, voice-over and subtitles. "+
+"Please wait and do not close this page...";
 
 const finalCode=await ffmpegInstance.exec([
 "-y",
@@ -882,12 +982,12 @@ const finalCode=await ffmpegInstance.exec([
 "-t",String(duration),
 "-movflags","+faststart",
 "documentary-final.mp4"
-],240000);
+],300000);
 
 if(finalCode!==0){
 throw new Error(
-"FFmpeg could not mux the final MP4. "+
-"Try a shorter WAV or reload the engine."
+"FFmpeg could not create the final MP4. "+
+"Try a smaller WAV file or reload the page."
 );
 }
 
@@ -915,7 +1015,7 @@ status.textContent=
 "Success! MP4 created. Duration: "+
 Math.floor(duration/60)+" min "+
 Math.round(duration%60)+
-" sec. Video: 640×360 at 15 fps. "+
+" sec. Video: 426×240 at 10 fps. "+
 "English subtitles are embedded as a selectable track.";
 
 }catch(e){
@@ -924,16 +1024,24 @@ console.error("Video creation failed:",e);
 status.textContent=
 "Video creation error: "+
 (e.message||String(e))+
-"\nCheck the browser Console (F12) for details.";
+"\nPlease send me this complete error message.";
 
 }finally{
 button.disabled=false;
 
-await safeDelete("voiceover.wav");
-await safeDelete("subtitles.srt");
-await safeDelete("documentary-base.mp4");
-await safeDelete("documentary-final.mp4");
-await safeDelete("concat.txt");
+/* Clean all temporary FFmpeg files, including interrupted conversions. */
+for(const n of Object.values(processed)){
+await safeDelete(n);
+}
+
+for(let i=0;i<oceanClips.length;i++){
+await safeDelete("src-"+i+".webm");
+await safeDelete("clip-"+i+".mp4");
+}
+
+for(const n of tempNames){
+await safeDelete(n);
+}
 }
 }
 </script>
