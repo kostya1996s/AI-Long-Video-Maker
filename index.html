@@ -986,6 +986,7 @@ async function makeVideo() {
           i + 1,
           uniqueIndexes.length
         );
+        processedFiles[clipIndex] = filename;
 
      } catch (sceneError) {
   console.error("VIDEO PROCESSING ERROR:", sceneError);
