@@ -807,11 +807,11 @@ async function processClip(clip, clipIndex, status, number, total) {
   const inputName = "input-scene-" + clipIndex + ".bin";
   const outputName = "scene-clip-" + clipIndex + ".mp4";
 
-  status.textContent =
-    "Downloading video " + number + " of " + total + "...\n" +
-    (clip.title || "Untitled");
-
   try {
+    status.textContent =
+      "Downloading video " + number + " of " + total + "...\n" +
+      (clip.title || "Untitled");
+
     const response = await fetch(clip.url);
 
     if (!response.ok) {
@@ -832,27 +832,23 @@ async function processClip(clip, clipIndex, status, number, total) {
     status.textContent =
       "Converting video " + number + " of " + total + "...";
 
-    const args = [
-      "-fflags", "+discardcorrupt+genpts",
-      "-err_detect", "ignore_err",
+    const exitCode = await ffmpegInstance.exec([
+      "-stream_loop", "-1",
       "-i", inputName,
       "-t", "10",
       "-vf",
-      "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,tpad=stop_mode=clone:stop_duration=10,trim=duration=10",
+      "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1",
       "-an",
       "-threads", "1",
       "-c:v", "mpeg4",
       "-q:v", "8",
       "-pix_fmt", "yuv420p",
       "-r", "24",
-      "-movflags", "+faststart",
       outputName
-    ];
-
-    const exitCode = await ffmpegInstance.exec(args, 120000);
+    ], 120000);
 
     if (exitCode !== 0) {
-      throw new Error("Conversion failed or timed out.");
+      throw new Error("Video conversion failed.");
     }
 
     const output = await ffmpegInstance.readFile(outputName);
