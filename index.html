@@ -815,8 +815,13 @@ async function processClip(clip, clipIndex, status, number, total) {
     const response = await fetch(clip.url);
 
     if (!response.ok) {
-      throw new Error("Could not download video.");
+      throw new Error(
+        "Download failed. HTTP " + response.status
+      );
     }
+
+    const contentType =
+      response.headers.get("content-type") || "unknown";
 
     const blob = await response.blob();
 
@@ -824,20 +829,39 @@ async function processClip(clip, clipIndex, status, number, total) {
       throw new Error("Invalid or oversized video.");
     }
 
-    await ffmpegInstance.writeFile(
-      inputName,
-      new Uint8Array(await blob.arrayBuffer())
-    );
+    const buffer = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+
+    const signature = Array.from(bytes.slice(0, 12))
+      .map(b => b.toString(16).padStart(2, "0"))
+      .join(" ");
+
+    if (
+      contentType.includes("text/html") ||
+      contentType.includes("application/json")
+    ) {
+      throw new Error(
+        "Downloaded file is not a video. Type: " +
+        contentType
+      );
+    }
+
+    await ffmpegInstance.deleteFile(inputName).catch(() => {});
+    await ffmpegInstance.deleteFile(outputName).catch(() => {});
+
+    await ffmpegInstance.writeFile(inputName, bytes);
 
     status.textContent =
       "Converting video " + number + " of " + total + "...";
 
     const exitCode = await ffmpegInstance.exec([
-      "-stream_loop", "-1",
+      "-y",
+      "-fflags", "+discardcorrupt+genpts",
+      "-err_detect", "ignore_err",
       "-i", inputName,
       "-t", "10",
       "-vf",
-      "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1",
+      "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,fps=24,setsar=1,tpad=stop_mode=clone:stop_duration=10,trim=duration=10",
       "-an",
       "-threads", "1",
       "-c:v", "mpeg4",
@@ -848,7 +872,11 @@ async function processClip(clip, clipIndex, status, number, total) {
     ], 120000);
 
     if (exitCode !== 0) {
-      throw new Error("Video conversion failed.");
+      throw new Error(
+        "FFmpeg failed. Type: " + contentType +
+        ". Size: " + blob.size +
+        ". Signature: " + signature
+      );
     }
 
     const output = await ffmpegInstance.readFile(outputName);
@@ -859,13 +887,22 @@ async function processClip(clip, clipIndex, status, number, total) {
 
     return outputName;
 
+  } catch (error) {
+    try {
+      await ffmpegInstance.deleteFile(outputName);
+    } catch (e) {}
+
+    throw new Error(
+      (clip.title || "Video " + number) +
+      ": " + error.message
+    );
+
   } finally {
     try {
       await ffmpegInstance.deleteFile(inputName);
     } catch (e) {}
   }
 }
-
 
 // ==================================
 // CREATE FINAL VIDEO WITH SUBTITLES
